@@ -4,13 +4,70 @@ Check the options that change how a mosaic looks. Needs no CNN weights.
     python -m mosaica.tests.test_options
 """
 
+import os
+import tempfile
+
 import numpy as np
 from PIL import Image
 
 from mosaica.analysis.metrics import repeat_scores
+from mosaica.codebook import scanner
+from mosaica.core.config import MosaicConfig, build_renderer
+from mosaica.core.pipeline import OutputTooLargeError, plan_output_size, run_mosaic
 from mosaica.matching.color_matcher import build_color_matcher
 from mosaica.matching.strategies import NeighborhoodAvoidance, TilePicker, build_avoidance
 from mosaica.rendering.photo_tile import PhotoTileRenderer, mean_color
+
+
+def make_config(folder, **options):
+    """A tiny target and codebook with real detail in every photo."""
+    rng = np.random.default_rng(0)
+    codebook = os.path.join(folder, "photos")
+    if not os.path.exists(codebook):
+        os.makedirs(codebook)
+        for i in range(15):
+            pixels = rng.integers(0, 256, (128, 128, 3), dtype=np.uint8)
+            Image.fromarray(pixels).save(os.path.join(codebook, f"{i}.png"))
+        Image.fromarray(rng.integers(0, 256, (48, 64, 3), dtype=np.uint8)).save(os.path.join(folder, "target.png"))
+    return MosaicConfig(mode="photo", target_path=os.path.join(folder, "target.png"),
+                        output_path=os.path.join(folder, "out.png"), codebook_dir=codebook,
+                        cache_dir=os.path.join(folder, "cache"), **options)
+
+
+def test_output_tile_size(folder):
+    small = make_config(folder, color_shift=0)  # untouched tiles, so pixels can be compared
+    big = make_config(folder, color_shift=0, output_tile_width=64)
+    renderers = []
+    for config in (small, big):
+        renderer = build_renderer(config)
+        output = run_mosaic(config.target_path, config.output_path, renderer, 16, 16,
+                            output_tile_size=config.output_tile_size)
+        renderers.append(renderer)
+    assert output.size == (4 * 64, 3 * 64)
+    assert renderers[0].choices == renderers[1].choices, "drawing size must not change the matching"
+
+    # Real detail: a 64 px tile must equal the original photo shrunk to 64 px,
+    # not a 16 px tile blown up.
+    first = renderers[1].choices[0]
+    original = Image.open(scanner.find_images(big.codebook_dir)[first]).convert("RGB")
+    drawn = output.crop((0, 0, 64, 64))
+    assert np.array_equal(np.asarray(drawn), np.asarray(original.resize((64, 64), Image.LANCZOS)))
+
+    # Each size has its own cache entry.
+    names = os.listdir(big.cache_dir)
+    assert any("16x16" in name for name in names) and any("64x64" in name for name in names)
+    print("test_output_tile_size: OK")
+
+
+def test_huge_output_is_refused(folder):
+    config = make_config(folder)
+    try:
+        plan_output_size(config.target_path, 16, 16, output_tile_size=(5000, 5000))
+    except OutputTooLargeError as error:
+        assert "megapixels" in str(error)
+        print("test_huge_output_is_refused: OK")
+        return
+    raise AssertionError("expected OutputTooLargeError")
 
 
 def flat_tiles(count=30):
@@ -73,4 +130,7 @@ if __name__ == "__main__":
     test_radius_with_tiny_codebook()
     test_variety()
     test_color_shift()
+    with tempfile.TemporaryDirectory() as folder:
+        test_output_tile_size(folder)
+        test_huge_output_is_refused(folder)
     print("\nAll option tests passed.")

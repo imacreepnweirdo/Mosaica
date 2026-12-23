@@ -9,7 +9,7 @@ Usage:
 import argparse
 
 from mosaica.core.config import MosaicConfig, build_renderer
-from mosaica.core.pipeline import run_mosaic, DEFAULT_BATCH_SIZE
+from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, DEFAULT_MAX_OUTPUT_PIXELS, plan_output_size, run_mosaic
 from mosaica.matching.hybrid_matcher import DEFAULT_VARIANCE_THRESHOLD
 
 
@@ -19,8 +19,13 @@ def main():
     parser.add_argument("--mode", choices=["color", "photo"], required=True)
     parser.add_argument("--target", required=True, help="Path to the target image")
     parser.add_argument("--output", required=True, help="Where to save the mosaic")
-    parser.add_argument("--tile-width", type=int, default=16)
-    parser.add_argument("--tile-height", type=int, default=16)
+    parser.add_argument("--tile-width", type=int, default=16, help="width of one cell in the target, in pixels")
+    parser.add_argument("--tile-height", type=int, default=16, help="height of one cell in the target, in pixels")
+    parser.add_argument("--output-tile-width", type=int, default=None,
+                         help="draw each cell this wide, using detail from the original photos, e.g. 64. "
+                              "The height follows the cell's shape. Default: same as the cell.")
+    parser.add_argument("--max-output-megapixels", type=float, default=DEFAULT_MAX_OUTPUT_PIXELS / 1e6,
+                         help="stop if the finished picture would be larger than this")
     parser.add_argument("--enlargement", type=int, default=1, help="Upscale target before tiling for more detail")
 
     # photo mode only
@@ -62,6 +67,7 @@ def main():
         tile_width=args.tile_width,
         tile_height=args.tile_height,
         enlargement=args.enlargement,
+        output_tile_width=args.output_tile_width,
         codebook_dir=args.codebook_dir,
         matcher=args.matcher,
         variance_threshold=args.variance_threshold,
@@ -75,9 +81,18 @@ def main():
         use_cache=not args.no_cache,
     )
 
+    max_output_pixels = args.max_output_megapixels * 1e6
+    try:
+        # Check the size first: preparing the codebook can be slow.
+        plan_output_size(config.target_path, config.tile_width, config.tile_height, config.enlargement,
+                         config.output_tile_size, max_output_pixels)
+    except ValueError as error:
+        parser.error(str(error))
+
     renderer = build_renderer(config)
     run_mosaic(config.target_path, config.output_path, renderer, config.tile_width, config.tile_height,
-               config.enlargement, batch_size=args.batch_size)
+               config.enlargement, batch_size=args.batch_size, output_tile_size=config.output_tile_size,
+               max_output_pixels=max_output_pixels)
 
     # If this run used the hybrid matcher, print routing stats so the
     # threshold can be tuned on the next run — e.g. if almost everything

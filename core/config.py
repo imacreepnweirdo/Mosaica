@@ -15,9 +15,10 @@ class MosaicConfig:
     mode: str  # "color" or "photo"
     target_path: str
     output_path: str
-    tile_width: int = 16
+    tile_width: int = 16  # size of one cell in the target
     tile_height: int = 16
     enlargement: int = 1
+    output_tile_width: Optional[int] = None  # how big each cell is drawn; None = same as the cell
 
     # photo mode only
     codebook_dir: Optional[str] = None
@@ -34,6 +35,13 @@ class MosaicConfig:
     cache_dir: str = "cache"
     use_cache: bool = True
 
+    @property
+    def output_tile_size(self):
+        """(width, height) of a drawn tile. The height follows the cell's shape."""
+        if self.output_tile_width is None:
+            return self.tile_width, self.tile_height
+        return self.output_tile_width, max(1, round(self.output_tile_width * self.tile_height / self.tile_width))
+
 
 def build_renderer(config: MosaicConfig, embedding_extractor=None):
     """
@@ -42,7 +50,7 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
     """
     if config.mode == "color":
         from mosaica.rendering.color_block import ColorBlockRenderer
-        return ColorBlockRenderer(config.tile_width, config.tile_height)
+        return ColorBlockRenderer(*config.output_tile_size)
 
     if config.mode == "photo":
         if not config.codebook_dir:
@@ -53,13 +61,15 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         from mosaica.matching.strategies import build_avoidance
         from mosaica.rendering.photo_tile import PhotoTileRenderer
 
-        tiles = load_codebook(
-            config.codebook_dir,
-            config.tile_width,
-            config.tile_height,
-            cache_dir=config.cache_dir,
-            use_cache=config.use_cache,
-        )
+        # Matching compares cells with tiles of the same size. Drawing can use
+        # bigger tiles, which are made from the original photos, so they show
+        # real detail. Each size has its own entry in the cache.
+        cell_size = (config.tile_width, config.tile_height)
+        tiles = load_codebook(config.codebook_dir, *cell_size, config.cache_dir, config.use_cache)
+        drawn_tiles = tiles
+        if config.output_tile_size != cell_size:
+            drawn_tiles = load_codebook(config.codebook_dir, *config.output_tile_size,
+                                        config.cache_dir, config.use_cache)
 
         # folder_signature() changes automatically if the codebook folder's
         # contents change, so a stale feature cache never gets reused by
@@ -97,6 +107,6 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
             cache_key=cache_key,
         )
 
-        return PhotoTileRenderer(matcher, tiles, color_shift=config.color_shift)
+        return PhotoTileRenderer(matcher, drawn_tiles, color_shift=config.color_shift)
 
     raise ValueError(f"Unknown mode: {config.mode!r} (expected 'color' or 'photo')")

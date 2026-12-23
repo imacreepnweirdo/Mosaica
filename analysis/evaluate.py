@@ -72,15 +72,19 @@ def score_target(setting, name):
 
     with contextlib.redirect_stdout(io.StringIO()):  # hide the progress messages
         renderer = build_renderer(config, embedding_extractor=extractor)
-        output = run_mosaic(config.target_path, config.output_path, renderer, CELL, CELL)
+        output = run_mosaic(config.target_path, config.output_path, renderer, CELL, CELL,
+                            output_tile_size=config.output_tile_size)
 
-    mosaic = np.asarray(output)
-    target = np.asarray(Image.open(config.target_path).convert("RGB"))[:mosaic.shape[0], :mosaic.shape[1]]
-    tile_grid = np.array(renderer.choices).reshape(mosaic.shape[0] // CELL, -1)
+    # Compare at the target's size, even when the tiles were drawn bigger.
+    columns, rows = output.width // config.output_tile_size[0], output.height // config.output_tile_size[1]
+    size = (columns * CELL, rows * CELL)
+    mosaic = np.asarray(output if output.size == size else output.resize(size, Image.BOX))
+    target = np.asarray(Image.open(config.target_path).convert("RGB").crop((0, 0) + size))
+    tile_grid = np.array(renderer.choices).reshape(rows, columns)
 
     scores = picture_scores(target, mosaic, CELL)
     scores.update(repeat_scores(tile_grid))
-    scores.update(tile_change(mosaic, untouched_mosaic(renderer, tile_grid)))
+    scores.update(tile_change(np.asarray(output), untouched_mosaic(renderer, tile_grid)))
     return scores
 
 

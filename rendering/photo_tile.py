@@ -17,7 +17,8 @@ class PhotoTileRenderer(Renderer):
     def __init__(self, matcher, tiles, color_shift=0.0):
         """
         matcher: a fitted matcher (matcher.fit(tiles) already called)
-        tiles: the same list of PIL Images the matcher was fit on
+        tiles: the photos to draw, in the same order the matcher was fit on.
+            They may be larger than the ones used for matching.
         color_shift: 0 to 1. Moves each tile's average color this fraction of
             the way towards its cell's average color. The picture gets closer
             to the target, but the tiles are less like your real photos.
