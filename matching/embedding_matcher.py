@@ -50,12 +50,12 @@ class EmbeddingFeatureExtractor(FeatureExtractor):
         return _l2_normalize(raw)
 
 
-def build_embedding_matcher(avoid_repeat_within=6, lookahead_k=8, model=None):
+def build_embedding_matcher(avoid_repeat_within=6, lookahead_k=8, extractor=None):
     """Convenience constructor: everything needed for embedding-based tile matching."""
 
     avoidance = CooldownAvoidance(avoid_repeat_within) if avoid_repeat_within > 0 else NoAvoidance()
     return NearestNeighborMatcher(
-        feature_extractor=EmbeddingFeatureExtractor(model=model),
+        feature_extractor=extractor or EmbeddingFeatureExtractor(),
         avoidance=avoidance,
         lookahead_k=max(lookahead_k, avoid_repeat_within + 1),
     )

@@ -28,7 +28,11 @@ class MosaicConfig:
     use_cache: bool = True
 
 
-def build_renderer(config: MosaicConfig):
+def build_renderer(config: MosaicConfig, embedding_extractor=None):
+    """
+    embedding_extractor: optional stand-in for the CNN, used by the analysis
+    scripts (features saved on disk) and by tests (a tiny fake).
+    """
     if config.mode == "color":
         from mosaica.rendering.color_block import ColorBlockRenderer
         return ColorBlockRenderer(config.tile_width, config.tile_height)
@@ -52,6 +56,8 @@ def build_renderer(config: MosaicConfig):
         # folder_signature() changes automatically if the codebook folder's
         # contents change, so a stale feature cache never gets reused by
         # mistake — same content-hash approach load_codebook() uses for tiles.
+        # A stand-in extractor must never write to the real CNN's cache.
+        use_feature_cache = config.use_cache and embedding_extractor is None
         signature = folder_signature(config.codebook_dir)
         embedding_cache_key = f"embeddings_{signature}_{config.tile_width}x{config.tile_height}_resnet18"
 
@@ -62,7 +68,10 @@ def build_renderer(config: MosaicConfig):
 
         elif config.matcher == "embedding":
             from mosaica.matching.embedding_matcher import build_embedding_matcher
-            matcher = build_embedding_matcher(avoid_repeat_within=config.avoid_repeat_within)
+            matcher = build_embedding_matcher(
+                avoid_repeat_within=config.avoid_repeat_within,
+                extractor=embedding_extractor,
+            )
             cache_key = embedding_cache_key
 
         elif config.matcher == "hybrid":
@@ -70,6 +79,7 @@ def build_renderer(config: MosaicConfig):
             matcher = build_hybrid_matcher(
                 avoid_repeat_within=config.avoid_repeat_within,
                 variance_threshold=config.variance_threshold,
+                embedding_extractor=embedding_extractor,
             )
             cache_key = embedding_cache_key  # only the embedding half of the hybrid needs this
 
@@ -78,7 +88,7 @@ def build_renderer(config: MosaicConfig):
 
         matcher.fit(
             tiles,
-            cache_dir=config.cache_dir if (config.use_cache and cache_key) else None,
+            cache_dir=config.cache_dir if (use_feature_cache and cache_key) else None,
             cache_key=cache_key,
         )
 

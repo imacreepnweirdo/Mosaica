@@ -118,7 +118,8 @@ class HybridMatcher:
         }
 
 
-def build_hybrid_matcher(avoid_repeat_within=6, lookahead_k=8, variance_threshold=DEFAULT_VARIANCE_THRESHOLD, embedding_model=None):
+def build_hybrid_matcher(avoid_repeat_within=6, lookahead_k=8, variance_threshold=DEFAULT_VARIANCE_THRESHOLD,
+                         embedding_extractor=None):
     from mosaica.matching.base import NearestNeighborMatcher
     from mosaica.matching.color_matcher import ColorFeatureExtractor
     from mosaica.matching.embedding_matcher import EmbeddingFeatureExtractor
@@ -138,7 +139,7 @@ def build_hybrid_matcher(avoid_repeat_within=6, lookahead_k=8, variance_threshol
         feature_extractor=ColorFeatureExtractor(), avoidance=shared_avoidance, lookahead_k=k,
     )
     embedding_matcher = NearestNeighborMatcher(
-        feature_extractor=EmbeddingFeatureExtractor(model=embedding_model), avoidance=shared_avoidance, lookahead_k=k,
+        feature_extractor=embedding_extractor or EmbeddingFeatureExtractor(), avoidance=shared_avoidance, lookahead_k=k,
     )
 
     return HybridMatcher(color_matcher, embedding_matcher, variance_threshold=variance_threshold)

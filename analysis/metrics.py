@@ -1,0 +1,90 @@
+"""
+Numbers that describe how good a mosaic is.
+
+  color_near / color_far   color error in Lab after a small / large blur.
+                           Blurring imitates looking from further away, where
+                           separate tiles melt together. Lower is better.
+  structure                SSIM on blurred greyscale: are the shapes and edges
+                           still there? 1 is identical, 0 is unrelated.
+  repeat_above             % of cells with the same tile directly above.
+  repeat_near              % of cells whose tile was already placed within
+                           2 cells (left, or in the two rows above).
+  tile_change              how far the drawn tiles' colors were moved from the
+                           original photos, in Lab. 0 means untouched.
+
+Never judge on color error alone: recoloring the tiles lowers it almost
+automatically, but the tiles stop being your real photos. tile_change is
+there to show that cost.
+"""
+
+import numpy as np
+from scipy.ndimage import gaussian_filter
+
+from mosaica.core.color import color_difference
+
+# Blur strength measured in cells, so it means the same for any cell size.
+NEAR_BLUR_CELLS = 0.5
+FAR_BLUR_CELLS = 2.0
+
+
+def blur(rgb, sigma):
+    """Blur the picture, but do not mix the three color channels together."""
+    return gaussian_filter(rgb.astype(np.float64), sigma=(sigma, sigma, 0), mode="nearest")
+
+
+def ssim(a, b, sigma):
+    """
+    Structural similarity of two greyscale images. Around every pixel it
+    compares brightness, contrast and pattern inside a soft window of size
+    `sigma`, then averages the result over the image.
+    """
+    c1, c2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2  # avoid dividing by ~0
+    mean_a, mean_b = gaussian_filter(a, sigma), gaussian_filter(b, sigma)
+    var_a = gaussian_filter(a * a, sigma) - mean_a ** 2
+    var_b = gaussian_filter(b * b, sigma) - mean_b ** 2
+    covariance = gaussian_filter(a * b, sigma) - mean_a * mean_b
+
+    score = ((2 * mean_a * mean_b + c1) * (2 * covariance + c2)
+             / ((mean_a ** 2 + mean_b ** 2 + c1) * (var_a + var_b + c2)))
+    return float(score.mean())
+
+
+def picture_scores(target, mosaic, cell_size):
+    """target, mosaic: RGB arrays of the same size. Returns the color and structure scores."""
+    near_target, near_mosaic = blur(target, NEAR_BLUR_CELLS * cell_size), blur(mosaic, NEAR_BLUR_CELLS * cell_size)
+    far_target, far_mosaic = blur(target, FAR_BLUR_CELLS * cell_size), blur(mosaic, FAR_BLUR_CELLS * cell_size)
+
+    grey = np.array([0.299, 0.587, 0.114])
+    return {
+        "color_near": float(color_difference(near_target, near_mosaic).mean()),
+        "color_far": float(color_difference(far_target, far_mosaic).mean()),
+        "structure": ssim(near_target @ grey, near_mosaic @ grey, NEAR_BLUR_CELLS * cell_size),
+    }
+
+
+def repeat_scores(tile_grid, radius=2):
+    """tile_grid: 2-D array of tile numbers, one per cell."""
+    rows, columns = tile_grid.shape
+    above = tile_grid[1:] == tile_grid[:-1]
+
+    near = 0
+    for y in range(rows):
+        for x in range(columns):
+            left, right = max(0, x - radius), x + radius + 1
+            rows_above = tile_grid[max(0, y - radius):y, left:right]
+            same_row = tile_grid[y, left:x]
+            if (rows_above == tile_grid[y, x]).any() or (same_row == tile_grid[y, x]).any():
+                near += 1
+
+    return {
+        "repeat_above": 100 * float(above.mean()) if rows > 1 else 0.0,
+        "repeat_near": 100 * near / tile_grid.size,
+    }
+
+
+def tile_change(mosaic, original_mosaic):
+    """
+    mosaic: the finished picture. original_mosaic: the same tiles in the same
+    places, with their colors untouched.
+    """
+    return {"tile_change": float(color_difference(mosaic, original_mosaic).mean())}
