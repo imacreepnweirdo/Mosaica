@@ -38,6 +38,9 @@ class HybridMatcher:
     """
 
     def __init__(self, color_matcher, embedding_matcher, variance_threshold=300.0):
+        if color_matcher.avoidance is not embedding_matcher.avoidance:
+            raise ValueError("both matchers must share one AvoidanceStrategy")
+
         self.color_matcher = color_matcher
         self.embedding_matcher = embedding_matcher
         self.variance_threshold = variance_threshold
@@ -53,25 +56,25 @@ class HybridMatcher:
         self.embedding_matcher.fit(tiles, cache_dir=cache_dir, cache_key=cache_key)
 
     def query(self, region_image):
-        variance = region_variance(region_image)
-        self._variances.append(variance)
-
-        if variance < self.variance_threshold:
-            self._color_count += 1
-            return self.color_matcher.query(region_image)
-        else:
-            self._embedding_count += 1
-            return self.embedding_matcher.query(region_image)
+        """region_image: a PIL Image cropped from the target -> best tile index."""
+        return self.query_batch([region_image])[0]
 
     def query_batch(self, region_images):
         """
-        Same principle as NearestNeighborMatcher.query_batch(): identical
-        result to calling query() once per image, but the expensive half
-        (embedding matching) runs as one batched CNN call instead of one
-        call per textured cell in the batch.
+        Same result as calling query() once per image, for any batch size.
 
-        Variance is cheap to compute (no CNN involved), so it's still done
-        per-image; only the routed-to sub-matcher's work gets batched.
+        Works in two steps:
+          1. Rank the candidate tiles. This has no memory: a cell's ranking
+             never depends on other cells. So all flat cells can be ranked
+             together, and all textured cells together (one big CNN call).
+          2. Choose one tile per cell. This DOES have memory: the cooldown
+             remembers recent picks. So it runs one cell at a time, in the
+             original cell order, whichever route each cell took.
+
+        An earlier version did both steps for the color cells and only then
+        for the textured cells. The cooldown then saw the picks in the wrong
+        order, so results changed with the batch size and tiles could repeat
+        right next to each other.
         """
         if not region_images:
             return []
@@ -79,43 +82,21 @@ class HybridMatcher:
         variances = [region_variance(img) for img in region_images]
         self._variances.extend(variances)
 
-        color_positions, color_regions = [], []
-        embedding_positions, embedding_regions = [], []
+        color_positions = [i for i, v in enumerate(variances) if v < self.variance_threshold]
+        embedding_positions = [i for i, v in enumerate(variances) if v >= self.variance_threshold]
+        self._color_count += len(color_positions)
+        self._embedding_count += len(embedding_positions)
 
-        for i, (img, variance) in enumerate(zip(region_images, variances)):
-            if variance < self.variance_threshold:
-                color_positions.append(i)
-                color_regions.append(img)
-            else:
-                embedding_positions.append(i)
-                embedding_regions.append(img)
+        rankings = [None] * len(region_images)
+        for matcher, positions in ((self.color_matcher, color_positions),
+                                   (self.embedding_matcher, embedding_positions)):
+            ranked = matcher.rank_batch([region_images[i] for i in positions])
+            for position, ranking in zip(positions, ranked):
+                rankings[position] = ranking
 
-        self._color_count += len(color_regions)
-        self._embedding_count += len(embedding_regions)
-
-        results = [None] * len(region_images)
-
-        # NOTE: color and embedding results are computed in two separate
-        # batches below rather than strictly interleaved in original cell
-        # order. Because color_matcher and embedding_matcher share one
-        # AvoidanceStrategy (see build_hybrid_matcher), the *set* of
-        # recently-used tiles each choice avoids is still correct either
-        # way, but the exact tie-breaking order can differ slightly from
-        # the non-batched query() path when both matchers are active in the
-        # same neighborhood. This does not affect correctness (repeat
-        # avoidance still works), only which specific tile gets picked in
-        # rare near-tie cases.
-        if color_regions:
-            color_results = self.color_matcher.query_batch(color_regions)
-            for pos, result in zip(color_positions, color_results):
-                results[pos] = result
-
-        if embedding_regions:
-            embedding_results = self.embedding_matcher.query_batch(embedding_regions)
-            for pos, result in zip(embedding_positions, embedding_results):
-                results[pos] = result
-
-        return results
+        # Both matchers share one avoidance object, so either one works here.
+        avoidance = self.color_matcher.avoidance
+        return [avoidance.choose(ranking) for ranking in rankings]
 
     def stats(self):
         """Summary of routing decisions made so far -- useful for tuning variance_threshold."""

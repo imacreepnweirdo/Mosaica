@@ -44,7 +44,14 @@ target image
 
 `NearestNeighborMatcher.query_batch()`, `HybridMatcher.query_batch()`, and `PhotoTileRenderer.render_batch()` let the pipeline process many cells' feature extraction in one call instead of one cell at a time. `core/pipeline.py` uses this automatically whenever a renderer supports it (`ColorBlockRenderer` doesn't need it and is unaffected). This matters a lot for a CNN: batching is dramatically more efficient than one forward pass per image.
 
-**Guarantee:** batching changes performance, never output. Verified two ways — a unit test confirming `query_batch()` returns the exact same sequence of tile choices as calling `query()` once per image (same codebook, same queries, same avoidance state, checked with both one big batch and several small chunks), and an end-to-end test running the real pipeline twice with different `--batch-size` values and diffing the resulting images pixel-for-pixel.
+**Guarantee:** batching changes speed, never output. This works because matching is split into two steps:
+
+1. **Rank** candidate tiles for each cell (`rank_batch()`). A cell's ranking depends on that cell alone, so many cells can be ranked together.
+2. **Choose** one tile per cell. The cooldown remembers recent picks, so this step always runs one cell at a time, in grid order.
+
+`tests/test_batching.py` checks that `query_batch()` picks the same tiles as `query()` for the color, embedding and hybrid matchers, at batch sizes 1, 7, 32 and 128, on a mix of flat and textured cells.
+
+> This guarantee used to be wrong for the hybrid matcher. It chose tiles for all color cells in a batch first and then for all embedding cells, although both share one cooldown list. Results changed with `--batch-size`, and tiles could repeat closer together than the cooldown allows.
 
 ### Project layout
 
@@ -58,7 +65,7 @@ mosaica/
   models/     pretrained_embedding.py — ResNet-18 feature extractor
   examples/   inspect_embedding.py, fetch_codebook_images.py
   cli.py      argparse entry point
-  tests/      test_smoke.py
+  tests/      test_smoke.py, test_batching.py
 ```
 
 ## Status

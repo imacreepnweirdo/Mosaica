@@ -91,51 +91,36 @@ class NearestNeighborMatcher:
         self._n_tiles = len(tiles)
         self.avoidance.reset()
 
-    def query(self, region_image):
-        """region_image: a PIL Image cropped from the target -> best tile index."""
-        if self._tree is None:
-            raise RuntimeError("Matcher.fit() must be called before query()")
-
-        k = min(self.lookahead_k, self._n_tiles)
-        feature = self.feature_extractor.extract_one(region_image)
-        _, candidate_idxs = self._tree.query(feature, k=k)
-        candidate_idxs = np.atleast_1d(candidate_idxs).tolist()
-
-        return self.avoidance.choose(candidate_idxs)
-
-    def query_batch(self, region_images):
+    def rank_batch(self, region_images):
         """
-        Same result as calling query() once per image in order, but the
-        (potentially expensive) feature extraction runs as ONE batched call
-        instead of one call per image. This matters a lot for a CNN feature
-        extractor: a neural network processes many images per forward pass
-        far more efficiently than the same images one at a time (much better
-        hardware utilization, especially on a GPU, but noticeably faster on
-        CPU too since per-call Python/framework overhead is paid once for
-        the whole batch instead of once per image).
+        For each image, the indices of its closest tiles, best match first.
 
-        The nearest-neighbor search and avoidance logic still run per-image,
-        in order, using the same shared state query() would use — so the
-        sequence of chosen tile indices is identical either way. Batching
-        changes performance, never the result.
+        Has no memory: each image's ranking depends on that image alone, so
+        any number of images can be ranked together. That is much faster for
+        a CNN, which handles many images per call far more efficiently than
+        one at a time.
         """
         if self._tree is None:
-            raise RuntimeError("Matcher.fit() must be called before query_batch()")
+            raise RuntimeError("Matcher.fit() must be called before querying")
         if not region_images:
             return []
 
         k = min(self.lookahead_k, self._n_tiles)
         features = self.feature_extractor.extract_batch(region_images)
-
-        # cKDTree.query accepts a whole array of query points at once and
-        # searches them together, rather than one Python-level call per
-        # point -- a second, smaller batching win on top of the feature
-        # extraction batching above.
         _, candidate_idxs = self._tree.query(features, k=k)
-        candidate_idxs = np.atleast_2d(candidate_idxs)
-        if candidate_idxs.shape[0] != len(region_images):
-            # k == 1 with a single query can come back as a 1D column;
-            # atleast_2d() would then produce (1, N) instead of (N, 1).
-            candidate_idxs = candidate_idxs.reshape(len(region_images), -1)
 
-        return [self.avoidance.choose(row.tolist()) for row in candidate_idxs]
+        # With k == 1 scipy drops the second dimension; put it back.
+        return np.reshape(candidate_idxs, (len(region_images), k)).tolist()
+
+    def query(self, region_image):
+        """region_image: a PIL Image cropped from the target -> best tile index."""
+        return self.query_batch([region_image])[0]
+
+    def query_batch(self, region_images):
+        """
+        Same result as calling query() once per image in order, only faster.
+
+        Ranking is done for all images at once. Choosing remembers recent
+        picks (the cooldown), so it still runs one image at a time, in order.
+        """
+        return [self.avoidance.choose(ranking) for ranking in self.rank_batch(region_images)]
