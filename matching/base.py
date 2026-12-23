@@ -120,6 +120,9 @@ class NearestNeighborMatcher:
         shape = (len(region_images), k)
         return list(zip(np.reshape(candidate_idxs, shape).tolist(), np.reshape(distances, shape).tolist()))
 
+    def prepare(self, region_images):
+        """Called once with every cell of the picture. Only the hybrid matcher needs it."""
+
     def query(self, region_image, position=None):
         """region_image: a PIL Image cropped from the target -> best tile index."""
         return self.query_batch([region_image], [position])[0]

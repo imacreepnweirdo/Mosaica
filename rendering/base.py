@@ -8,6 +8,12 @@ from abc import ABC, abstractmethod
 
 
 class Renderer(ABC):
+    def prepare(self, region_images):
+        """
+        Called once before rendering, with every cell of the target in grid
+        order. For renderers that must see the whole picture first; most do not.
+        """
+
     @abstractmethod
     def render(self, region_image, position=None):
         """

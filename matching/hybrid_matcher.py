@@ -20,8 +20,9 @@ import numpy as np
 
 from mosaica.matching.base import choose_in_order
 
-# The one place this default lives; config.py and cli.py import it from here.
-DEFAULT_VARIANCE_THRESHOLD = 3000.0
+# The one place these defaults live; config.py and cli.py import them from here.
+DEFAULT_VARIANCE_PERCENTILE = 95.0
+DEFAULT_VARIANCE_FLOOR = 300.0
 
 
 def region_variance(region_image):
@@ -42,13 +43,24 @@ class HybridMatcher:
     based on the query region's internal variance.
     """
 
-    def __init__(self, color_matcher, embedding_matcher, variance_threshold=DEFAULT_VARIANCE_THRESHOLD):
+    def __init__(self, color_matcher, embedding_matcher, variance_threshold=None,
+                 variance_percentile=DEFAULT_VARIANCE_PERCENTILE, variance_floor=DEFAULT_VARIANCE_FLOOR):
+        """
+        variance_threshold: cells at or above this variance use the embedding
+            matcher. None = work it out for each picture in prepare().
+        variance_percentile: used when the threshold is None. 95 means "the
+            busiest 5% of this picture's cells use the embedding matcher".
+        variance_floor: the automatic threshold never goes below this. Without
+            it, part of a completely flat picture would still count as busy.
+        """
         if color_matcher.avoidance is not embedding_matcher.avoidance:
             raise ValueError("both matchers must share one AvoidanceStrategy")
 
         self.color_matcher = color_matcher
         self.embedding_matcher = embedding_matcher
         self.variance_threshold = variance_threshold
+        self.variance_percentile = variance_percentile
+        self.variance_floor = variance_floor
 
         self._variances = []
         self._color_count = 0
@@ -59,6 +71,16 @@ class HybridMatcher:
         self.color_matcher.fit(tiles)
         # Embedding matching is expensive -- cache codebook features.
         self.embedding_matcher.fit(tiles, cache_dir=cache_dir, cache_key=cache_key)
+
+    def prepare(self, region_images):
+        """
+        Look at every cell of the picture before any tile is chosen, and set
+        the threshold from them. Does nothing if a threshold was given.
+        """
+        if self.variance_threshold is None:
+            variances = [region_variance(image) for image in region_images]
+            self.variance_threshold = max(self.variance_floor,
+                                          float(np.percentile(variances, self.variance_percentile)))
 
     def query(self, region_image, position=None):
         """region_image: a PIL Image cropped from the target -> best tile index."""
@@ -83,6 +105,8 @@ class HybridMatcher:
         """
         if not region_images:
             return []
+        if self.variance_threshold is None:
+            raise RuntimeError("Give a variance_threshold, or call prepare() with all cells first")
 
         variances = [region_variance(img) for img in region_images]
         self._variances.extend(variances)
@@ -119,8 +143,9 @@ class HybridMatcher:
         }
 
 
-def build_hybrid_matcher(avoidance, lookahead_k, embedding_extractor,
-                         variance_threshold=DEFAULT_VARIANCE_THRESHOLD, color_space="rgb"):
+def build_hybrid_matcher(avoidance, lookahead_k, embedding_extractor, color_space="rgb",
+                         variance_threshold=None, variance_percentile=DEFAULT_VARIANCE_PERCENTILE,
+                         variance_floor=DEFAULT_VARIANCE_FLOOR):
     from mosaica.matching.color_matcher import build_color_matcher
     from mosaica.matching.embedding_matcher import build_embedding_matcher
 
@@ -130,5 +155,5 @@ def build_hybrid_matcher(avoidance, lookahead_k, embedding_extractor,
     return HybridMatcher(
         build_color_matcher(avoidance, lookahead_k, color_space),
         build_embedding_matcher(avoidance, lookahead_k, embedding_extractor),
-        variance_threshold=variance_threshold,
+        variance_threshold, variance_percentile, variance_floor,
     )

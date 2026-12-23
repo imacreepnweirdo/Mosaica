@@ -68,6 +68,11 @@ for _matcher in ("embedding", "hybrid"):
                 **NEW, "matcher": _matcher, "variance_threshold": 3000.0,
                 "embedding_layer": _layer, "embedding_input_size": _size}
 
+for _percentile in (70, 85, 95):
+    SETTINGS[f"new_hybrid_percentile{_percentile}"] = {
+        **NEW, "matcher": "hybrid", "variance_percentile": _percentile,
+        "embedding_layer": "layer1", "embedding_input_size": 64}
+
 
 def score_target(setting, name):
     """Make one mosaic and return its scores."""

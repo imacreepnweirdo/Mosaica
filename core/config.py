@@ -7,7 +7,7 @@ future GUI/notebook usage) from needing to know how each mode is wired up.
 from dataclasses import dataclass
 from typing import Optional
 
-from mosaica.matching.hybrid_matcher import DEFAULT_VARIANCE_THRESHOLD
+from mosaica.matching.hybrid_matcher import DEFAULT_VARIANCE_FLOOR, DEFAULT_VARIANCE_PERCENTILE
 
 
 @dataclass
@@ -23,7 +23,10 @@ class MosaicConfig:
     # photo mode only
     codebook_dir: Optional[str] = None
     matcher: str = "color"  # "color", "embedding", or "hybrid" — which matching approach to use
-    variance_threshold: float = DEFAULT_VARIANCE_THRESHOLD  # hybrid mode only — see matching/hybrid_matcher.py
+    # hybrid matcher only, see matching/hybrid_matcher.py
+    variance_threshold: Optional[float] = None  # None = set automatically from the two below
+    variance_percentile: float = DEFAULT_VARIANCE_PERCENTILE
+    variance_floor: float = DEFAULT_VARIANCE_FLOOR
     # These defaults were picked by measuring; see the results table in the
     # README. For the original look: "rgb", radius 0, variety 0, shift 0.
     color_space: str = "lab"  # "lab" or "rgb": how average colors are compared
@@ -101,8 +104,9 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
 
         elif config.matcher == "hybrid":
             from mosaica.matching.hybrid_matcher import build_hybrid_matcher
-            matcher = build_hybrid_matcher(avoidance, lookahead_k, embedding_extractor,
-                                           config.variance_threshold, config.color_space)
+            matcher = build_hybrid_matcher(
+                avoidance, lookahead_k, embedding_extractor, config.color_space,
+                config.variance_threshold, config.variance_percentile, config.variance_floor)
             cache_key = embedding_cache_key  # only the embedding half of the hybrid needs this
 
         else:

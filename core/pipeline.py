@@ -72,6 +72,10 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
     cells = list(grid.iter_cells(target.width, target.height, tile_width, tile_height))
     progress = progress or print_progress
 
+    # Written with ( ) instead of [ ]: cells are cropped only when asked for,
+    # so this costs nothing for renderers that ignore it.
+    renderer.prepare(grid.crop_cell(target, cell) for cell in cells)
+
     if hasattr(renderer, "render_batch"):
         _run_batched(target, output, renderer, cells, batch_size, output_tile_size, progress)
     else:

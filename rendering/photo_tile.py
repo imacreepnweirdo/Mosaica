@@ -30,6 +30,9 @@ class PhotoTileRenderer(Renderer):
 
         self._tile_means = [mean_color(tile) for tile in tiles]
 
+    def prepare(self, region_images):
+        self.matcher.prepare(region_images)
+
     def render(self, region_image, position=None):
         return self.render_batch([region_image], [position])[0]
 

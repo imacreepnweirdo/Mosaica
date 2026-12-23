@@ -15,8 +15,34 @@ from mosaica.codebook import scanner
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.pipeline import OutputTooLargeError, plan_output_size, run_mosaic
 from mosaica.matching.color_matcher import build_color_matcher
+from mosaica.matching.hybrid_matcher import build_hybrid_matcher
 from mosaica.matching.strategies import NeighborhoodAvoidance, TilePicker, build_avoidance
 from mosaica.rendering.photo_tile import PhotoTileRenderer, mean_color
+from mosaica.tests.test_batching import FakeEmbeddingExtractor
+
+
+def test_automatic_threshold():
+    """The threshold comes from the picture, but never goes below the floor."""
+    tiles = flat_tiles()
+    noise = np.random.default_rng(0)
+    flat = [Image.new("RGB", (8, 8), (90, 120, 200))] * 100
+    # 100 cells, each one busier than the last
+    busier = [Image.fromarray(noise.integers(0, 50 + 2 * i, (8, 8, 3), dtype=np.uint8)) for i in range(100)]
+
+    def embedding_cells(cells, **options):
+        avoidance, lookahead_k = build_avoidance()
+        matcher = build_hybrid_matcher(avoidance, lookahead_k, FakeEmbeddingExtractor(), **options)
+        matcher.fit(tiles)
+        matcher.prepare(iter(cells))
+        matcher.query_batch(cells)
+        return matcher.stats()["embedding_matched"]
+
+    assert embedding_cells(busier, variance_percentile=85) == 15
+    assert embedding_cells(busier, variance_percentile=70) == 30
+    assert embedding_cells(flat, variance_percentile=85) == 0
+    assert embedding_cells(flat, variance_percentile=85, variance_floor=0) == 100, "this is why the floor exists"
+    assert embedding_cells(busier, variance_percentile=85, variance_threshold=0) == 100, "a given threshold wins"
+    print("test_automatic_threshold: OK")
 
 
 def make_config(folder, **options):
@@ -130,6 +156,7 @@ if __name__ == "__main__":
     test_radius_with_tiny_codebook()
     test_variety()
     test_color_shift()
+    test_automatic_threshold()
     with tempfile.TemporaryDirectory() as folder:
         test_output_tile_size(folder)
         test_huge_output_is_refused(folder)

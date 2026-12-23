@@ -3,14 +3,13 @@ Usage:
     python -m mosaica.cli --mode color --target in.jpg --output out.png --tile-width 10 --tile-height 10
     python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --tile-width 16 --tile-height 16 --matcher color
     python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --tile-width 16 --tile-height 16 --matcher embedding --batch-size 128
-    python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --tile-width 16 --tile-height 16 --matcher hybrid --variance-threshold 3000 --batch-size 128
+    python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --tile-width 16 --tile-height 16 --matcher hybrid --batch-size 128
 """
 
 import argparse
 
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, DEFAULT_MAX_OUTPUT_PIXELS, plan_output_size, run_mosaic
-from mosaica.matching.hybrid_matcher import DEFAULT_VARIANCE_THRESHOLD
 
 
 def main():
@@ -33,11 +32,15 @@ def main():
     parser.add_argument("--matcher", choices=["color", "embedding", "hybrid"], default="color",
                          help="color: fast, mean-RGB. embedding: slower, CNN-based, texture-aware. "
                               "hybrid: routes each cell to color or embedding based on how textured it is.")
-    parser.add_argument("--variance-threshold", type=float, default=DEFAULT_VARIANCE_THRESHOLD,
-                         help="hybrid matcher only: pixel-variance cutoff below which a cell is treated as "
-                              "'flat' (routed to color matching) rather than 'textured' (routed to embedding "
-                              "matching). 3000 is calibrated against real photo variance, not synthetic test "
-                              "images -- see the routing stats printed after each run to tune further.")
+    parser.add_argument("--variance-percentile", type=float, default=MosaicConfig.variance_percentile,
+                         help="hybrid matcher only: sets the flat/textured cutoff from the picture itself. 95 sends "
+                              "the busiest 5%% of its cells to the embedding matcher.")
+    parser.add_argument("--variance-floor", type=float, default=MosaicConfig.variance_floor,
+                         help="hybrid matcher only: the automatic cutoff never goes below this, so flat pictures "
+                              "stay with the color matcher")
+    parser.add_argument("--variance-threshold", type=float, default=None,
+                         help="hybrid matcher only: use this exact pixel variance as the cutoff instead of "
+                              "--variance-percentile. The routing stats printed after each run help to pick one.")
     parser.add_argument("--embedding-layer", choices=["layer1", "layer2", "layer3", "layer4"],
                          default=MosaicConfig.embedding_layer,
                          help="embedding/hybrid matchers only: which ResNet-18 stage to take features from")
@@ -77,6 +80,8 @@ def main():
         codebook_dir=args.codebook_dir,
         matcher=args.matcher,
         variance_threshold=args.variance_threshold,
+        variance_percentile=args.variance_percentile,
+        variance_floor=args.variance_floor,
         embedding_layer=args.embedding_layer,
         embedding_input_size=args.embedding_input_size,
         color_space=args.color_space,
