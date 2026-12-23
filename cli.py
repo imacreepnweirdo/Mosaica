@@ -1,13 +1,15 @@
 """
 Usage:
     python -m mosaica.cli --mode color --target in.jpg --output out.png --tile-width 10 --tile-height 10
-    python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --tile-width 16 --tile-height 16
+    python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --tile-width 16 --tile-height 16 --matcher color
+    python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --tile-width 16 --tile-height 16 --matcher embedding --batch-size 128
+    python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --tile-width 16 --tile-height 16 --matcher hybrid --variance-threshold 3000 --batch-size 128
 """
 
 import argparse
 
 from mosaica.core.config import MosaicConfig, build_renderer
-from mosaica.core.pipeline import run_mosaic
+from mosaica.core.pipeline import run_mosaic, DEFAULT_BATCH_SIZE
 
 
 def main():
@@ -22,8 +24,18 @@ def main():
 
     # photo mode only
     parser.add_argument("--codebook-dir", default=None, help="Folder of images to use as tiles (photo mode)")
-    parser.add_argument("--matcher", choices=["color", "embedding"], default="color",
-                         help="How to match tiles: mean color (fast) or pretrained-CNN embeddings (slower, smarter)")
+    parser.add_argument("--matcher", choices=["color", "embedding", "hybrid"], default="color",
+                         help="color: fast, mean-RGB. embedding: slower, CNN-based, texture-aware. "
+                              "hybrid: routes each cell to color or embedding based on how textured it is.")
+    parser.add_argument("--variance-threshold", type=float, default=3000.0,
+                         help="hybrid matcher only: pixel-variance cutoff below which a cell is treated as "
+                              "'flat' (routed to color matching) rather than 'textured' (routed to embedding "
+                              "matching). 3000 is calibrated against real photo variance, not synthetic test "
+                              "images -- see the routing stats printed after each run to tune further.")
+    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE,
+                         help="embedding/hybrid matchers only: how many cells' CNN embeddings to compute per "
+                              "forward pass. Bigger = faster (up to your CPU/GPU memory limit), smaller = less "
+                              "memory used at once.")
     parser.add_argument("--avoid-repeat-within", type=int, default=6)
     parser.add_argument("--cache-dir", default="cache")
     parser.add_argument("--no-cache", action="store_true")
@@ -39,13 +51,26 @@ def main():
         enlargement=args.enlargement,
         codebook_dir=args.codebook_dir,
         matcher=args.matcher,
+        variance_threshold=args.variance_threshold,
         avoid_repeat_within=args.avoid_repeat_within,
         cache_dir=args.cache_dir,
         use_cache=not args.no_cache,
     )
 
     renderer = build_renderer(config)
-    run_mosaic(config.target_path, config.output_path, renderer, config.tile_width, config.tile_height, config.enlargement)
+    run_mosaic(config.target_path, config.output_path, renderer, config.tile_width, config.tile_height,
+               config.enlargement, batch_size=args.batch_size)
+
+    # If this run used the hybrid matcher, print routing stats so the
+    # threshold can be tuned on the next run — e.g. if almost everything
+    # got routed to one side, --variance-threshold probably needs adjusting.
+    matcher = getattr(renderer, "matcher", None)
+    if matcher is not None and hasattr(matcher, "stats"):
+        stats = matcher.stats()
+        if stats:
+            print("\n[hybrid matcher routing stats]")
+            for key, value in stats.items():
+                print(f"  {key}: {value}")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 pillow
 numpy
 scipy
+python-dotenv
 
 # Phase 2+: pretrained CNN embeddings (mosaica.models). Only needed if you
 # import mosaica.models — color/photo modes work without these.

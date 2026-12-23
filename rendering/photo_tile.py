@@ -18,3 +18,13 @@ class PhotoTileRenderer(Renderer):
     def render(self, region_image):
         idx = self.matcher.query(region_image)
         return self.tiles[idx]
+
+    def render_batch(self, region_images):
+        """
+        Optional batched path: the pipeline uses this instead of calling
+        render() once per cell when it's available, since matcher.query_batch()
+        can process expensive feature extraction (e.g. a CNN forward pass)
+        for many cells in one call instead of one at a time.
+        """
+        indices = self.matcher.query_batch(region_images)
+        return [self.tiles[idx] for idx in indices]

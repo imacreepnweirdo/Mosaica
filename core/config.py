@@ -19,10 +19,11 @@ class MosaicConfig:
 
     # photo mode only
     codebook_dir: Optional[str] = None
+    matcher: str = "color"  # "color", "embedding", or "hybrid" — which matching approach to use
+    variance_threshold: float = 3000.0  # hybrid mode only — see matching/hybrid_matcher.py
     avoid_repeat_within: int = 6
     cache_dir: str = "cache"
     use_cache: bool = True
-    matcher: str = "color"  # "color" or "embedding" — which FeatureExtractor to match tiles with
 
 
 def build_renderer(config: MosaicConfig):
@@ -50,6 +51,7 @@ def build_renderer(config: MosaicConfig):
         # contents change, so a stale feature cache never gets reused by
         # mistake — same content-hash approach load_codebook() uses for tiles.
         signature = folder_signature(config.codebook_dir)
+        embedding_cache_key = f"embeddings_{signature}_{config.tile_width}x{config.tile_height}_resnet18"
 
         if config.matcher == "color":
             from mosaica.matching.color_matcher import build_color_matcher
@@ -59,10 +61,18 @@ def build_renderer(config: MosaicConfig):
         elif config.matcher == "embedding":
             from mosaica.matching.embedding_matcher import build_embedding_matcher
             matcher = build_embedding_matcher(avoid_repeat_within=config.avoid_repeat_within)
-            cache_key = f"embeddings_{signature}_{config.tile_width}x{config.tile_height}_resnet18"
+            cache_key = embedding_cache_key
+
+        elif config.matcher == "hybrid":
+            from mosaica.matching.hybrid_matcher import build_hybrid_matcher
+            matcher = build_hybrid_matcher(
+                avoid_repeat_within=config.avoid_repeat_within,
+                variance_threshold=config.variance_threshold,
+            )
+            cache_key = embedding_cache_key  # only the embedding half of the hybrid needs this
 
         else:
-            raise ValueError(f"Unknown matcher: {config.matcher!r} (expected 'color' or 'embedding')")
+            raise ValueError(f"Unknown matcher: {config.matcher!r} (expected 'color', 'embedding', or 'hybrid')")
 
         matcher.fit(
             tiles,
