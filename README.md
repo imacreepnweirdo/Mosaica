@@ -187,8 +187,11 @@ No pytest dependency. Tests requiring pretrained-model weights (network access) 
 pillow
 numpy
 scipy
+python-dotenv
+requests
 torch
 torchvision
 ```
 
-`torch`/`torchvision` are only needed for `mosaica.models` and embedding/hybrid matching — `color` mode and `photo` mode with `--matcher color` work without them.
+- `torch` and `torchvision` are only needed for the `embedding` and `hybrid` matchers. Color mode, and photo mode with `--matcher color`, work without them.
+- `python-dotenv` and `requests` are only needed by `examples/fetch_codebook_images.py`.

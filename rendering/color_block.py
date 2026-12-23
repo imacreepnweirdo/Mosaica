@@ -17,7 +17,7 @@ class ColorBlockRenderer(Renderer):
 
     def render(self, region_image):
         avg_color = tuple(
-            int(c) for c in np.array(region_image.getdata()).mean(axis=0)
+            int(c) for c in np.asarray(region_image).reshape(-1, 3).mean(axis=0)
         )
 
         patch = Image.new("RGB", (self.tile_width, self.tile_height), avg_color)

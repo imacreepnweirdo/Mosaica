@@ -12,7 +12,7 @@ class ColorFeatureExtractor(FeatureExtractor):
     """Feature vector = the image's average (R, G, B)."""
 
     def extract_batch(self, images):
-        return np.array([np.array(img.getdata()).mean(axis=0) for img in images])
+        return np.array([np.asarray(img).reshape(-1, 3).mean(axis=0) for img in images])
 
 
 def build_color_matcher(avoid_repeat_within=6, lookahead_k=8):

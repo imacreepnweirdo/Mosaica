@@ -10,6 +10,7 @@ import argparse
 
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.pipeline import run_mosaic, DEFAULT_BATCH_SIZE
+from mosaica.matching.hybrid_matcher import DEFAULT_VARIANCE_THRESHOLD
 
 
 def main():
@@ -27,7 +28,7 @@ def main():
     parser.add_argument("--matcher", choices=["color", "embedding", "hybrid"], default="color",
                          help="color: fast, mean-RGB. embedding: slower, CNN-based, texture-aware. "
                               "hybrid: routes each cell to color or embedding based on how textured it is.")
-    parser.add_argument("--variance-threshold", type=float, default=3000.0,
+    parser.add_argument("--variance-threshold", type=float, default=DEFAULT_VARIANCE_THRESHOLD,
                          help="hybrid matcher only: pixel-variance cutoff below which a cell is treated as "
                               "'flat' (routed to color matching) rather than 'textured' (routed to embedding "
                               "matching). 3000 is calibrated against real photo variance, not synthetic test "

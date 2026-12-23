@@ -7,6 +7,8 @@ future GUI/notebook usage) from needing to know how each mode is wired up.
 from dataclasses import dataclass
 from typing import Optional
 
+from mosaica.matching.hybrid_matcher import DEFAULT_VARIANCE_THRESHOLD
+
 
 @dataclass
 class MosaicConfig:
@@ -20,7 +22,7 @@ class MosaicConfig:
     # photo mode only
     codebook_dir: Optional[str] = None
     matcher: str = "color"  # "color", "embedding", or "hybrid" — which matching approach to use
-    variance_threshold: float = 3000.0  # hybrid mode only — see matching/hybrid_matcher.py
+    variance_threshold: float = DEFAULT_VARIANCE_THRESHOLD  # hybrid mode only — see matching/hybrid_matcher.py
     avoid_repeat_within: int = 6
     cache_dir: str = "cache"
     use_cache: bool = True

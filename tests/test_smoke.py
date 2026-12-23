@@ -194,7 +194,7 @@ def test_different_batch_sizes_agree(tmp_dir, target_path, codebook_dir):
     out_small = run_mosaic(target_path, os.path.join(tmp_dir, "batch_check_small.png"),
                             renderer_b, 8, 8, batch_size=7)  # deliberately odd/small
 
-    assert list(out_default.getdata()) == list(out_small.getdata()), \
+    assert np.array_equal(np.asarray(out_default), np.asarray(out_small)), \
         "different --batch-size values produced different pixels"
     print("test_different_batch_sizes_agree: OK")
 

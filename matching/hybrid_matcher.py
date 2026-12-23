@@ -18,6 +18,9 @@ different textures apart).
 
 import numpy as np
 
+# The one place this default lives; config.py and cli.py import it from here.
+DEFAULT_VARIANCE_THRESHOLD = 3000.0
+
 
 def region_variance(region_image):
     """
@@ -37,7 +40,7 @@ class HybridMatcher:
     based on the query region's internal variance.
     """
 
-    def __init__(self, color_matcher, embedding_matcher, variance_threshold=300.0):
+    def __init__(self, color_matcher, embedding_matcher, variance_threshold=DEFAULT_VARIANCE_THRESHOLD):
         if color_matcher.avoidance is not embedding_matcher.avoidance:
             raise ValueError("both matchers must share one AvoidanceStrategy")
 
@@ -115,7 +118,7 @@ class HybridMatcher:
         }
 
 
-def build_hybrid_matcher(avoid_repeat_within=6, lookahead_k=8, variance_threshold=300.0, embedding_model=None):
+def build_hybrid_matcher(avoid_repeat_within=6, lookahead_k=8, variance_threshold=DEFAULT_VARIANCE_THRESHOLD, embedding_model=None):
     from mosaica.matching.base import NearestNeighborMatcher
     from mosaica.matching.color_matcher import ColorFeatureExtractor
     from mosaica.matching.embedding_matcher import EmbeddingFeatureExtractor
