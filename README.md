@@ -7,6 +7,12 @@ Two rendering modes share one pipeline:
 - **`color` mode** — each grid cell is redrawn as a flat square of its own average color (a painterly / pixel-art effect). No codebook needed.
 - **`photo` mode** — each grid cell is replaced by the closest-matching real photo from a folder you provide (a true photomosaic), using one of three matching strategies (see below).
 
+There is also a small [local web page](#web-demo) for trying it without the command line.
+
+![Target, original matcher, and the current defaults](docs/before_after.jpg)
+
+*Left: target. Middle: the original color matcher. Right: the current defaults. All tiles come from the same 200 photos, and the target is never one of them.*
+
 Inspired by [worldveil/photomosaic](https://github.com/worldveil/photomosaic), but built independently — see [Design notes](#design-notes-vs-the-reference-project).
 
 ## Why this project exists
@@ -19,26 +25,29 @@ It started as a simple "average the color of a region, draw a square" script, an
 target image
      │
      ▼
-  core/grid.py           splits the image into a grid of cells
+  core/grid.py          splits the image into a grid of cells
      │
      ▼
-  rendering/*.py          Renderer.render(region) → what to draw in this cell
-     │            (color-block: draws avg color | photo-tile: pastes matched image)
+  matching/*.py         (photo mode only) picks a tile for each cell:
+     │                    1. rank   which tiles look most like this cell?
+     │                    2. choose which of those was not used nearby?
      ▼
-  matching/*.py            (photo mode only) — how the closest tile is found
-     │
+  rendering/*.py        draws the cell: a flat color, or the chosen photo
+     │                    (optionally recolored, optionally bigger than the cell)
      ▼
-  core/pipeline.py         assembles cells into the final output image
-                            (batches cells through renderer.render_batch() when available)
+  core/pipeline.py      runs the steps above in batches and assembles the output
 ```
 
-- **`FeatureExtractor`** (`matching/base.py`) — turns an image into a feature vector for similarity search:
-  - `ColorFeatureExtractor` (`matching/color_matcher.py`) — mean RGB, 3 numbers. Fast, no caching needed.
-  - `EmbeddingFeatureExtractor` (`matching/embedding_matcher.py`) — a pretrained ResNet-18's 512-dim feature vector (classifier head removed), L2-normalized so `cKDTree`'s euclidean search doubles as cosine-similarity search (`||u-v||² = 2 - 2·cos_sim(u,v)` for unit vectors). Captures texture/shape, not just color. Expensive — cached per-codebook.
-- **`HybridMatcher`** (`matching/hybrid_matcher.py`) — routes each cell to color or embedding matching based on the cell's own pixel variance (flat → color, textured → embedding). See [the calibration story](#a-real-bug-hybrid-matching-calibrated-against-the-wrong-data) below for why this exists and what it took to get right.
-- **`AvoidanceStrategy`** (`matching/strategies.py`) — `CooldownAvoidance` skips any tile used within the last *N* picks, so flat regions don't repeat one tile endlessly. In `HybridMatcher`, both underlying matchers **share one avoidance instance**, so a tile placed via one path can't be immediately reused via the other.
-- **`Renderer`** (`rendering/base.py`) — `ColorBlockRenderer` and `PhotoTileRenderer`. The pipeline calls `renderer.render(region)` (or `render_batch()`, see below) and has no idea which mode or matcher is running.
-- **`NearestNeighborMatcher`** (`matching/base.py`) combines any `FeatureExtractor` + any `AvoidanceStrategy`. Also exposes `query_batch()` — see below.
+- **`FeatureExtractor`** (`matching/base.py`) turns an image into a vector for similarity search:
+  - `ColorFeatureExtractor`: the average color, compared in Lab (default) or RGB. Lab distances are closer to the differences people see.
+  - `EmbeddingFeatureExtractor`: numbers taken from a chosen stage of a pretrained ResNet-18, averaged over the image and scaled to length 1. For vectors of length 1, `||u-v||² = 2 - 2·cos_sim(u,v)`, so an ordinary nearest-distance search is also a cosine-similarity search. Slow, so codebook features are cached, with the layer, input size and tile size in the cache key.
+- **`NearestNeighborMatcher`** (`matching/base.py`) combines any `FeatureExtractor` with any `AvoidanceStrategy`.
+- **`HybridMatcher`** (`matching/hybrid_matcher.py`) sends flat cells to color matching and busy cells to embedding matching. "Busy" is decided from the picture's own variances (`--variance-percentile`), or by a fixed `--variance-threshold`.
+- **`AvoidanceStrategy`** (`matching/strategies.py`) decides which ranked candidate to use:
+  - `NeighborhoodAvoidance` (default): no tile already placed within *N* cells in any direction, including the rows above.
+  - `CooldownAvoidance`: no tile used in the last *N* picks. It only looks back along the row, so a tile could land right under itself.
+  - Both can use a `TilePicker` with some variety: a seeded random choice among tiles that match almost as well as the best.
+- **`Renderer`** (`rendering/base.py`): `ColorBlockRenderer` and `PhotoTileRenderer`. The pipeline does not know which one, or which matcher, is running.
 
 ### Batched inference
 
@@ -51,21 +60,23 @@ target image
 
 `tests/test_batching.py` checks that `query_batch()` picks the same tiles as `query()` for the color, embedding and hybrid matchers, at batch sizes 1, 7, 32 and 128, on a mix of flat and textured cells.
 
-> This guarantee used to be wrong for the hybrid matcher. It chose tiles for all color cells in a batch first and then for all embedding cells, although both share one cooldown list. Results changed with `--batch-size`, and tiles could repeat closer together than the cooldown allows.
+> This guarantee used to be wrong for the hybrid matcher. It chose tiles for all color cells in a batch first and then for all embedding cells, although both share one cooldown list. Results changed with `--batch-size`, and tiles could repeat closer together than the cooldown allows. Measured on 8 photos (7,800 cells) at the default batch size of 128, the bug changed 781 cells (10.0%) at threshold 3000 and 2,245 cells (28.8%) at threshold 300.
 
 ### Project layout
 
 ```
 mosaica/
-  core/       grid.py, pipeline.py (batched + per-cell rendering), config.py (mode/matcher → Renderer factory)
+  core/       grid.py, pipeline.py, color.py (RGB → Lab), config.py (options → Renderer factory)
   codebook/   scanner.py, cache.py, loader.py
   matching/   base.py (interfaces + NearestNeighborMatcher), color_matcher.py, embedding_matcher.py,
               hybrid_matcher.py, strategies.py
   rendering/  base.py, color_block.py, photo_tile.py
-  models/     pretrained_embedding.py — ResNet-18 feature extractor
+  models/     pretrained_embedding.py (ResNet-18 feature extractor)
+  analysis/   targets.py, feature_store.py, metrics.py, evaluate.py, run_baseline.py, embedding_speed.py
+  web/        app.py, templates/index.html (local demo)
   examples/   inspect_embedding.py, fetch_codebook_images.py
   cli.py      argparse entry point
-  tests/      test_smoke.py, test_batching.py
+  tests/      test_smoke.py, test_batching.py, test_options.py, test_metrics.py, test_web.py
 ```
 
 ## Status
@@ -74,10 +85,90 @@ mosaica/
 - **Phase 2 — PyTorch introduction ✅** `models/pretrained_embedding.py`, a pretrained ResNet-18 with its classifier head replaced by `nn.Identity()`. Learned: embedding values are post-ReLU (≥0), cosine similarity (not raw stats) is the right comparison, verified via a self-similarity sanity check (~1.0) and a real bird-vs-tree comparison (~0.53 — different subjects, shared visual structure).
 - **Phase 3 — Embedding-based matching ✅** `EmbeddingFeatureExtractor`, plugged into the existing `NearestNeighborMatcher` with zero changes to the pipeline or CLI, exactly as planned.
 - **Phase 3.5 — Hybrid matching, a real calibration bug, and a ~30x speedup ✅** See below — this is the part worth reading in detail.
-- **Phase 4 — Analysis tools (planned)** `analysis/` — embedding-space visualization (t-SNE/PCA), mosaic reconstruction quality metric.
-- **Phase 5 — Stretch goal** Fine-tune/metric-learn an embedding model on your own codebook.
+- **Phase 4 — Measuring quality ✅** `analysis/` scores mosaics of 8 fixed photos on color, structure, detail, repeats and tile recoloring. See [Results](#results). (Embedding-space visualization with t-SNE/PCA is still an idea, not built.)
+- **Phase 5 — Better pictures ✅** 2-D repeat avoidance, Lab matching, variety, color shift, separate output tile size, automatic hybrid threshold, web demo.
+- **Fine-tuning an embedding model — not pursued.** See [Why there is no fine-tuning](#why-there-is-no-fine-tuning).
+
+## Results
+
+Eight photos (`analysis/targets.py`), 16 px cells, 200-photo codebook, each target left out of its own codebook. Every number is the average over the eight.
+
+- **color near / far**: Lab color error after a small / large blur, like looking from close by / from far away. Lower is better.
+- **structure**: SSIM on blurred greyscale, are the shapes still there? Higher is better.
+- **detail**: SSIM with hardly any blur, do patterns *inside* tiles line up? Higher is better; always low for a mosaic.
+- **above / near**: % of cells with the same tile directly above / already placed within 2 cells. Lower is better.
+- **tile change**: how far tiles were recolored, in Lab. Recoloring lowers color error almost automatically, so read those two together.
+
+| setting | color near | color far | structure | detail | above % | near % | tile change |
+|---|---|---|---|---|---|---|---|
+| **Original look**, color | 13.1 | 11.2 | 0.782 | 0.224 | 12.0 | 51.4 | 0.0 |
+| Original look, embedding (layer4, 224 px) | 20.3 | 16.7 | 0.437 | 0.137 | 10.6 | 54.9 | 0.0 |
+| Original look, hybrid (threshold 3000) | 13.7 | 11.7 | 0.759 | 0.221 | 12.4 | 52.5 | 0.0 |
+| color + 2-D avoidance | 13.9 | 12.0 | 0.758 | 0.220 | 0.0 | 0.0 | 0.0 |
+| color + Lab | 11.3 | 9.2 | 0.726 | 0.211 | 12.9 | 56.6 | 0.0 |
+| color + variety 0.25 | 13.7 | 11.9 | 0.759 | 0.219 | 8.5 | 43.6 | 0.0 |
+| color + shift 0.3 | 9.6 | 8.0 | 0.820 | 0.233 | 12.0 | 51.4 | 4.3 |
+| color + shift 0.5 | 7.4 | 5.9 | 0.841 | 0.239 | 12.0 | 51.4 | 7.0 |
+| 2-D + Lab | 12.0 | 10.0 | 0.695 | 0.208 | 0.0 | 0.0 | 0.0 |
+| 2-D + Lab + variety 0.1 | 12.2 | 10.1 | 0.687 | 0.204 | 0.0 | 0.0 | 0.0 |
+| 2-D + RGB + variety 0.1 + shift 0.3 | 10.2 | 8.6 | 0.794 | 0.229 | 0.0 | 0.0 | 4.6 |
+| **Current defaults**: 2-D + Lab + variety 0.1 + shift 0.3 | 8.9 | 7.1 | 0.755 | 0.218 | 0.0 | 0.0 | 4.2 |
+| defaults, but shift 0.5 | 7.0 | 5.3 | 0.795 | 0.227 | 0.0 | 0.0 | 6.8 |
+| defaults, embedding layer1 at 224 px | 10.9 | 9.2 | 0.724 | 0.256 | 0.0 | 0.0 | 5.5 |
+| defaults, embedding layer4 at 224 px | 15.5 | 12.7 | 0.559 | 0.153 | 0.0 | 0.0 | 7.8 |
+| defaults, hybrid layer1 at 224 px, threshold 3000 | 9.1 | 7.3 | 0.758 | 0.229 | 0.0 | 0.0 | 4.3 |
+| defaults, hybrid layer1 at 64 px, percentile 70 | 9.8 | 8.1 | 0.743 | 0.240 | 0.0 | 0.0 | 4.9 |
+| defaults, hybrid layer1 at 64 px, percentile 85 | 9.4 | 7.6 | 0.750 | 0.232 | 0.0 | 0.0 | 4.6 |
+| defaults, hybrid layer1 at 64 px, percentile 95 | 9.0 | 7.3 | 0.756 | 0.226 | 0.0 | 0.0 | 4.3 |
+
+All 33 settings, including every layer and input size, are in [docs/results.md](docs/results.md).
+
+**What helped**
+
+- **2-D avoidance** removed near repeats completely (51% → 0%) for a small loss in color and structure.
+- **Color shift** improved color, structure and detail together. The cost is that tiles are no longer exactly your photos. 0.3 is the default; 0.5 scores better and changes them more.
+- **Lab** lowered color error clearly, and looks better: dark hills stay dark instead of turning green.
+
+**What did not help, or had a cost**
+
+- **Lab lowers the structure score.** It spends more of its effort on getting the hue right and less on brightness, and structure only looks at brightness. `--color-space rgb` is the better choice if shapes matter more to you than color.
+- **Variety** makes every score slightly worse. It is on at a low 0.1 because it breaks up visible grid patterns, which none of these scores measure.
+- **Embeddings do not beat color.** Embedding-only is worse than color-only on color and structure at every layer and size. The best hybrid (layer1 at 224 px) ties on structure, is slightly better on detail and slightly worse on color. Embedding-only with layer1 has the best detail of all (0.26), so there is some real signal there, but it costs too much color.
+- **The defaults are a trade, not a win everywhere.** Compared with the original look, color error and repeats are much lower, but structure (0.782 → 0.755) and detail (0.224 → 0.218) are slightly lower too.
+
+The table can be rebuilt with:
+
+```bash
+python -m mosaica.analysis.feature_store codebook tree_road lake aerial trees_up robin whale sunset flowers   # slow, once
+python -m mosaica.analysis.evaluate
+```
+
+It needs the 201 photos in `examples/photos/`, which are not in the repository.
+
+### Which ResNet layer?
+
+Cells are 16 px, so at the usual 224 px input the CNN sees a 14x enlargement, mostly blur. Speed on a laptop CPU (i7-7500U, no GPU):
+
+| layer | cells/s at 224 px | cells/s at 64 px |
+|---|---|---|
+| layer1 | 29 | 344 |
+| layer2 | 21 | 242 |
+| layer3 | 15 | 186 |
+| layer4 | 13 | 109 |
+
+layer1 won on color and structure at both sizes. Early layers react to edges and colors, which a tiny crop still has; later layers look for objects and textures, which it does not. The default is layer1 at 64 px: in the hybrid it scores almost the same as 224 px and is about 12 times faster. Embedding-only does gain from 224 px (near color error 10.9 instead of 13.0).
+
+### A fixed threshold does not fit every picture
+
+`--variance-threshold 3000` was tuned on one photo. On the eight targets it sends between 0.1% (robin, sunset) and 64% (trees seen from below) of the cells to the CNN. `--variance-percentile 95` takes the busiest 5% of whatever picture it gets, and `--variance-floor 300` stops it from calling part of a flat picture busy. Of 70, 85 and 95, the default 95 gave the best balance: lower values gained a little detail but lost more color accuracy.
+
+### Why there is no fine-tuning
+
+The plan was to fine-tune an embedding model if embeddings or the hybrid beat color-only matching. They did not. Going deeper into the network made results worse, and fine-tuning mostly reshapes those deep, object-recognizing layers. At this cell size, average color carries nearly all the useful information. The one place embeddings helped a little, detail inside tiles, came from layer1, the layer closest to plain edges and colors. Bigger cells could change this conclusion; that has not been tested.
 
 ## A real bug: hybrid matching, calibrated against the wrong data
+
+> **Historical numbers.** Everything in this section was measured before the batching fix, with the original matcher, layer4 at 224 px and a different target photo. It has not been rerun. The bug changed tile choices, not the variance measurements or the routing counts.
 
 **The problem.** Pure embedding matching, tested on a real photo (autumn foliage over a lake, with a boat), produced a checkerboard-like artifact across smooth regions — water, sky. Cause: each codebook tile is a whole photo shrunk down, carrying its own internal composition (its own sky corner, its own light/dark split). Color matching happened to find genuinely flat-colored source photos for flat target regions, which blend seamlessly regardless of internal layout. Embedding matching, sensitive to texture, picked photos whose *edges* resembled the target's edges — and tiling many such photos together stacked their shared internal compositions into a visible, repeating pattern that had nothing to do with the target.
 
@@ -129,9 +220,11 @@ This project differs on purpose:
 - Real CNN feature embeddings (Phase 3), capturing texture/shape/structure — not achievable with flattened pixel vectors alone.
 - A hybrid matcher that routes between color and embedding matching per-cell, rather than committing to one matching strategy for the whole image — something neither the reference project nor a naive embedding-only approach does.
 - Content-hash-based caching from the start, for both tiles and features.
-- Batched inference verified to be output-preserving, not just faster.
+- Batched inference tested to be output-preserving, not just faster.
 
 ## Usage
+
+Run everything from the folder that *contains* `mosaica/`.
 
 ```bash
 pip install -r mosaica/requirements.txt
@@ -139,21 +232,46 @@ pip install -r mosaica/requirements.txt
 # color-block mode
 python -m mosaica.cli --mode color --target in.jpg --output out.png --tile-width 10 --tile-height 10
 
-# photo mode — color matching (fast)
-python -m mosaica.cli --mode photo --target in.jpg --output out.png \
-    --codebook-dir photos/ --tile-width 16 --tile-height 16 --matcher color
+# photo mode (recommended): match on 16 px cells, draw 64 px tiles
+python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --output-tile-width 64
 
-# photo mode — embedding matching (texture-aware, slower)
-python -m mosaica.cli --mode photo --target in.jpg --output out.png \
-    --codebook-dir photos/ --tile-width 16 --tile-height 16 --matcher embedding --batch-size 128
+# photo mode, hybrid: color for flat cells, embeddings for busy ones
+python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --matcher hybrid
 
-# photo mode — hybrid (recommended): color for flat regions, embedding for textured ones
-python -m mosaica.cli --mode photo --target in.jpg --output out.png \
-    --codebook-dir photos/ --tile-width 16 --tile-height 16 \
-    --matcher hybrid --variance-threshold 3000 --batch-size 128
+# the original look, from before these options existed
+python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ \
+    --color-space rgb --avoid-radius 0 --variety 0 --color-shift 0
 ```
 
-Hybrid mode prints routing stats after each run (`color_matched` / `embedding_matched` counts and the variance distribution seen) — use these to retune `--variance-threshold` for a different image if needed; there's nothing universal about `3000`, it's calibrated to this project's specific test image.
+| flag | default | meaning |
+|---|---|---|
+| `--tile-width`, `--tile-height` | 16 | size of one cell in the target |
+| `--output-tile-width` | cell size | draw each cell this wide, with detail from the original photos |
+| `--max-output-megapixels` | 100 | stop if the output would be larger than this |
+| `--enlargement` | 1 | enlarge the target first, for more cells |
+| `--matcher` | color | `color`, `embedding` or `hybrid` |
+| `--color-space` | lab | compare average colors in `lab` or `rgb` |
+| `--avoid-radius` | 2 | no repeats within this many cells; 0 uses `--avoid-repeat-within` |
+| `--avoid-repeat-within` | 6 | with radius 0: no repeats within the last N tiles |
+| `--variety` | 0.1 | choose randomly among tiles up to 10% worse than the best |
+| `--seed` | 0 | seed for `--variety` |
+| `--color-shift` | 0.3 | recolor tiles 30% of the way towards the cell's color |
+| `--embedding-layer` | layer1 | ResNet-18 stage: `layer1` to `layer4` |
+| `--embedding-input-size` | 64 | size cells are resized to for the CNN |
+| `--variance-percentile` | 95 | hybrid: the busiest 5% of cells use embeddings |
+| `--variance-floor` | 300 | hybrid: the automatic cutoff never goes below this |
+| `--variance-threshold` | off | hybrid: use this exact cutoff instead |
+| `--batch-size` | 128 | cells per CNN call; affects speed and memory only |
+
+After a hybrid run, the routing stats show how many cells went each way and the cutoff that was used.
+
+### Web demo
+
+```bash
+python -m mosaica.web.app --codebook-dir photos/
+```
+
+Then open <http://127.0.0.1:5000>. Upload a photo, set the options, and compare the result side by side with synchronized zoom. It is meant for your own computer only: it listens on 127.0.0.1, refuses requests from other web sites, limits upload and output size, and uses the codebook folder given at startup. Uploaded photos and results are kept in a temporary folder that is deleted when the server stops normally.
 
 ### Inspecting embeddings directly
 
@@ -172,14 +290,17 @@ Requires a free [Pexels API key](https://www.pexels.com/api/), set as `PEXELS_AP
 
 ## Tests
 
+From the folder that contains `mosaica/`:
+
 ```bash
-# from the project root (the folder containing mosaica/)
-PYTHONPATH=. python3 mosaica/tests/test_smoke.py
+python -m mosaica.tests.test_smoke      # whole pipeline, including the real CNN
+python -m mosaica.tests.test_batching   # batching never changes the result
+python -m mosaica.tests.test_options    # avoidance, variety, color shift, tile size, threshold
+python -m mosaica.tests.test_metrics    # quality scores on cases with known answers
+python -m mosaica.tests.test_web        # web demo
 ```
 
-No pytest dependency. Tests requiring pretrained-model weights (network access) skip gracefully rather than failing if weights can't be downloaded, so an offline/sandboxed environment doesn't hide a real regression in the rest of the suite.
-
-> **Windows/PYTHONPATH note:** if you get `ModuleNotFoundError: No module named 'mosaica'`, run from the project root, or set `PYTHONPATH` explicitly (e.g. `PYTHONPATH=/d python mosaica/tests/test_smoke.py` from Git Bash).
+No pytest needed. Only `test_smoke` uses the CNN weights. It skips those tests if the weights cannot be downloaded, so check that its output does not say `SKIPPED`.
 
 ## Requirements
 
@@ -191,7 +312,9 @@ python-dotenv
 requests
 torch
 torchvision
+flask
 ```
 
 - `torch` and `torchvision` are only needed for the `embedding` and `hybrid` matchers. Color mode, and photo mode with `--matcher color`, work without them.
 - `python-dotenv` and `requests` are only needed by `examples/fetch_codebook_images.py`.
+- `flask` is only needed by the web demo.
