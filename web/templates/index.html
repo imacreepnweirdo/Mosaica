@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mosaica</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f5f2; --panel:#fff; --ink:#222; --soft:#6a6a6a; --line:#dcd9d2; --accent:#1f6f5c; --error:#a32020; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#171816; --panel:#20221f; --ink:#ecebe6; --soft:#a3a39b; --line:#3a3c37; --accent:#5fbfa4; --error:#ff8f8f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, sans-serif; }
+  main { display:grid; grid-template-columns:290px 1fr; gap:20px; padding:20px; max-width:1500px; margin:auto; }
+  @media (max-width: 800px) { main { grid-template-columns:1fr; } }
+  h1 { font-size:20px; margin:0 0 12px; }
+  form, .result { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px; }
+  .field { display:block; margin-bottom:14px; }
+  .field > span:first-child { display:flex; justify-content:space-between; font-weight:600; }
+  .field output { font-weight:400; color:var(--soft); }
+  .hint { display:block; color:var(--soft); font-size:13px; }
+  input, select { width:100%; font:inherit; accent-color:var(--accent); }
+  button, .button { font:inherit; padding:8px 14px; border-radius:6px; border:1px solid var(--accent); background:var(--accent);
+                    color:var(--panel); cursor:pointer; text-decoration:none; display:inline-block; }
+  button.plain { background:none; color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  form button { width:100%; }
+  progress { width:100%; accent-color:var(--accent); }
+  .error { color:var(--error); }
+  .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
+  .toolbar .size { color:var(--soft); margin-left:auto; }
+  .views { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  figure { margin:0; min-width:0; }
+  figcaption { color:var(--soft); margin-bottom:4px; }
+  .view { overflow:hidden; border:1px solid var(--line); border-radius:4px; cursor:grab; touch-action:none; }
+  .view:active { cursor:grabbing; }
+  .view img { display:block; width:100%; transform-origin:0 0; user-select:none; -webkit-user-drag:none; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <form id="form">
+    <h1>mosaica</h1>
+    <label class="field"><span>Photo</span>
+      <input type="file" name="photo" id="photo" accept="image/jpeg,image/png,image/webp,image/bmp" required>
+      <span class="hint">Up to {{ max_upload_mb }} MB. It stays on this computer.</span></label>
+    <label class="field"><span>Tiles across <output></output></span>
+      <input type="range" name="tiles_across" min="10" max="{{ max_across }}" value="50"></label>
+    <label class="field"><span>Drawn tile size <output></output></span>
+      <input type="range" name="tile_size" min="16" max="96" step="8" value="48" data-unit=" px">
+      <span class="hint">Bigger tiles show more of each photo when you zoom in.</span></label>
+    <label class="field"><span>Match tiles by</span>
+      <select name="matcher">
+        <option value="color">Color</option>
+        <option value="hybrid">Color + texture (slower)</option>
+        <option value="embedding">Texture only (slower)</option>
+      </select></label>
+    <label class="field"><span>Recolor tiles <output></output></span>
+      <input type="range" name="color_shift" min="0" max="100" step="5" value="{{ defaults.color_shift }}" data-unit="%">
+      <span class="hint">Higher looks closer to your photo, but changes the tile photos.</span></label>
+    <label class="field"><span>Tile variety <output></output></span>
+      <input type="range" name="variety" min="0" max="100" step="5" value="{{ defaults.variety }}" data-unit="%">
+      <span class="hint">Mixes in tiles that match almost as well.</span></label>
+    <label class="field"><span>No repeats within <output></output></span>
+      <input type="range" name="avoid_radius" min="1" max="4" value="{{ defaults.avoid_radius }}" data-unit=" tiles"></label>
+    <button id="start">Make mosaic</button>
+  </form>
+
+  <section class="result">
+    <p id="status" role="status">Choose a photo to begin. Tiles come from {{ tile_count }} photos on this computer.</p>
+    <progress id="progress" max="100" value="0" hidden></progress>
+    <div id="done" hidden>
+      <div class="toolbar">
+        <button type="button" class="plain" id="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" class="plain" id="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" class="plain" id="zoom-reset">Fit</button>
+        <a class="button" id="download">Download mosaic</a>
+        <span class="size" id="size"></span>
+      </div>
+      <div class="views">
+        <figure><figcaption>Your photo</figcaption><div class="view"><img id="target" alt="Your photo"></div></figure>
+        <figure><figcaption>Mosaic</figcaption><div class="view"><img id="mosaic" alt="The finished mosaic"></div></figure>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+
+// Show each slider's current value next to its name.
+document.querySelectorAll("input[type=range]").forEach(slider => {
+  const output = slider.closest(".field").querySelector("output");
+  const show = () => output.textContent = slider.value + (slider.dataset.unit || "");
+  slider.addEventListener("input", show);
+  show();
+});
+
+function showError(message) {
+  $("status").textContent = message;
+  $("status").className = "error";
+  $("progress").hidden = true;
+  $("start").disabled = false;
+}
+
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  $("start").disabled = true;
+  $("done").hidden = true;
+  $("status").className = "";
+  $("status").textContent = "Uploading…";
+  $("progress").hidden = false;
+  $("progress").value = 0;
+  try {
+    const response = await fetch("/jobs", { method: "POST", body: new FormData($("form")) });
+    const job = await response.json();
+    if (!response.ok) return showError(job.error);
+    watch(job.id);
+  } catch {
+    showError("Could not reach the server. Is it still running?");
+  }
+});
+
+async function watch(id) {
+  let job;
+  try {
+    const response = await fetch("/jobs/" + id);
+    job = await response.json();
+    if (!response.ok) return showError(job.error);
+  } catch {
+    return showError("Lost contact with the server.");
+  }
+  if (job.state === "failed") return showError(job.error);
+  if (job.state !== "done") {
+    $("progress").value = job.percent;
+    $("status").textContent = job.state === "waiting" ? "Waiting for another mosaic to finish…"
+      : job.percent ? `Placing tiles: ${job.percent}%` : "Loading tiles…";
+    return setTimeout(() => watch(id), 500);
+  }
+  $("target").src = `/jobs/${id}/target`;
+  $("mosaic").src = `/jobs/${id}/mosaic`;
+  $("download").href = `/jobs/${id}/mosaic?download=1`;
+  $("size").textContent = `${job.width} × ${job.height} px`;
+  $("status").textContent = `Done in ${job.seconds} s. Scroll to zoom, drag to move; both pictures follow.`;
+  $("progress").hidden = true;
+  $("done").hidden = false;
+  $("start").disabled = false;
+  zoom = 1; x = 0; y = 0; draw();
+}
+
+// Zoom and pan. Both pictures share x, y and zoom, so they always line up.
+// x and y are fractions of the picture's size, because the views may differ by a pixel.
+let zoom = 1, x = 0, y = 0;
+const views = [...document.querySelectorAll(".view")];
+
+function draw() {
+  x = Math.min(0, Math.max(1 - zoom, x));
+  y = Math.min(0, Math.max(1 - zoom, y));
+  views.forEach(view => {
+    const image = view.firstElementChild;
+    image.style.transform = `translate(${x * view.clientWidth}px, ${y * view.clientHeight}px) scale(${zoom})`;
+    image.style.imageRendering = zoom > 6 ? "pixelated" : "auto";
+  });
+}
+function zoomAt(factor, px, py) {   // px, py: the point (0 to 1) that should stay still
+  const next = Math.min(30, Math.max(1, zoom * factor));
+  x = px - (px - x) * next / zoom;
+  y = py - (py - y) * next / zoom;
+  zoom = next;
+  draw();
+}
+$("zoom-in").onclick = () => zoomAt(1.5, .5, .5);
+$("zoom-out").onclick = () => zoomAt(1 / 1.5, .5, .5);
+$("zoom-reset").onclick = () => { zoom = 1; draw(); };
+
+views.forEach(view => {
+  view.addEventListener("wheel", event => {
+    event.preventDefault();
+    const box = view.getBoundingClientRect();
+    zoomAt(event.deltaY < 0 ? 1.2 : 1 / 1.2, (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
+  }, { passive: false });
+  view.addEventListener("pointerdown", event => view.setPointerCapture(event.pointerId));
+  view.addEventListener("pointermove", event => {
+    if (!view.hasPointerCapture(event.pointerId)) return;
+    x += event.movementX / view.clientWidth;
+    y += event.movementY / view.clientHeight;
+    draw();
+  });
+});
+</script>
+</body>
+</html>
