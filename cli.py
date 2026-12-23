@@ -37,7 +37,19 @@ def main():
                          help="embedding/hybrid matchers only: how many cells' CNN embeddings to compute per "
                               "forward pass. Bigger = faster (up to your CPU/GPU memory limit), smaller = less "
                               "memory used at once.")
-    parser.add_argument("--avoid-repeat-within", type=int, default=6)
+    parser.add_argument("--color-space", choices=["rgb", "lab"], default=MosaicConfig.color_space,
+                         help="how average colors are compared; lab is closer to human vision")
+    parser.add_argument("--avoid-radius", type=int, default=MosaicConfig.avoid_radius,
+                         help="ban tiles already placed within this many cells in any direction, including the "
+                              "rows above. 0 switches to --avoid-repeat-within instead.")
+    parser.add_argument("--avoid-repeat-within", type=int, default=MosaicConfig.avoid_repeat_within,
+                         help="only used with --avoid-radius 0: ban the last N tiles placed")
+    parser.add_argument("--variety", type=float, default=MosaicConfig.variety,
+                         help="choose randomly among tiles up to this much worse than the best one "
+                              "(0.25 = 25%%); 0 always takes the best")
+    parser.add_argument("--seed", type=int, default=MosaicConfig.seed, help="seed for --variety")
+    parser.add_argument("--color-shift", type=float, default=MosaicConfig.color_shift,
+                         help="0 to 1: recolor each tile this far towards its cell's average color")
     parser.add_argument("--cache-dir", default="cache")
     parser.add_argument("--no-cache", action="store_true")
 
@@ -53,7 +65,12 @@ def main():
         codebook_dir=args.codebook_dir,
         matcher=args.matcher,
         variance_threshold=args.variance_threshold,
+        color_space=args.color_space,
+        avoid_radius=args.avoid_radius,
         avoid_repeat_within=args.avoid_repeat_within,
+        variety=args.variety,
+        seed=args.seed,
+        color_shift=args.color_shift,
         cache_dir=args.cache_dir,
         use_cache=not args.no_cache,
     )

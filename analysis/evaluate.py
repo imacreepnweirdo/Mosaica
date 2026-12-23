@@ -28,11 +28,33 @@ from mosaica.core.pipeline import run_mosaic
 SCORES_DIR = os.path.join(RESULTS_DIR, "scores")
 CELL = 16
 
-# name -> the MosaicConfig options it changes
+# The original look, written out in full so that changing the defaults in
+# MosaicConfig can never silently change what these names mean.
+OLD = {"color_space": "rgb", "avoid_radius": 0, "avoid_repeat_within": 6, "variety": 0.0, "color_shift": 0.0}
+
+# name -> the MosaicConfig options to use
 SETTINGS = {
-    "color": {"matcher": "color"},
-    "embedding": {"matcher": "embedding"},
-    "hybrid": {"matcher": "hybrid"},
+    # Baseline (with the batching fix)
+    "color": {**OLD, "matcher": "color"},
+    "embedding": {**OLD, "matcher": "embedding"},
+    "hybrid": {**OLD, "matcher": "hybrid", "variance_threshold": 3000.0},
+
+    # One change at a time
+    "color_radius": {**OLD, "matcher": "color", "avoid_radius": 2},
+    "color_lab": {**OLD, "matcher": "color", "color_space": "lab"},
+    "color_variety25": {**OLD, "matcher": "color", "variety": 0.25},
+    "color_shift30": {**OLD, "matcher": "color", "color_shift": 0.3},
+    "color_shift50": {**OLD, "matcher": "color", "color_shift": 0.5},
+
+    # Combined
+    "radius_lab": {**OLD, "matcher": "color", "avoid_radius": 2, "color_space": "lab"},
+    "radius_lab_variety10": {**OLD, "matcher": "color", "avoid_radius": 2, "color_space": "lab", "variety": 0.1},
+    "radius_lab_variety25": {**OLD, "matcher": "color", "avoid_radius": 2, "color_space": "lab", "variety": 0.25},
+    "radius_rgb_variety10_shift30": {**OLD, "matcher": "color", "avoid_radius": 2, "variety": 0.1, "color_shift": 0.3},
+    "radius_lab_variety10_shift30": {**OLD, "matcher": "color", "avoid_radius": 2, "color_space": "lab",
+                                     "variety": 0.1, "color_shift": 0.3},
+    "radius_lab_variety10_shift50": {**OLD, "matcher": "color", "avoid_radius": 2, "color_space": "lab",
+                                     "variety": 0.1, "color_shift": 0.5},
 }
 
 

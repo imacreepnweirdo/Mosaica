@@ -10,12 +10,22 @@ Needs no CNN weights, so it runs in a few seconds:
 import numpy as np
 from PIL import Image
 
-from mosaica.matching.base import FeatureExtractor, NearestNeighborMatcher
-from mosaica.matching.color_matcher import ColorFeatureExtractor, build_color_matcher
-from mosaica.matching.hybrid_matcher import HybridMatcher
-from mosaica.matching.strategies import CooldownAvoidance
+from mosaica.matching.base import FeatureExtractor
+from mosaica.matching.color_matcher import build_color_matcher
+from mosaica.matching.embedding_matcher import build_embedding_matcher
+from mosaica.matching.hybrid_matcher import build_hybrid_matcher
+from mosaica.matching.strategies import build_avoidance
 
 BATCH_SIZES = [1, 7, 32, 128]
+GRID_WIDTH = 20
+
+# Every way of avoiding repeats has to survive batching.
+AVOIDANCE_OPTIONS = {
+    "cooldown": {"avoid_repeat_within": 6},
+    "radius": {"avoid_radius": 2},
+    "cooldown + variety": {"avoid_repeat_within": 6, "variety": 0.3, "seed": 1},
+    "radius + variety": {"avoid_radius": 2, "variety": 0.3, "seed": 1},
+}
 
 
 class FakeEmbeddingExtractor(FeatureExtractor):
@@ -50,57 +60,52 @@ def make_images():
     return tiles, cells
 
 
-def make_color():
-    return build_color_matcher(avoid_repeat_within=6)
+def make_matcher(kind, options):
+    avoidance, lookahead_k = build_avoidance(**options)
+    if kind == "color":
+        return build_color_matcher(avoidance, lookahead_k, color_space="lab")
+    if kind == "embedding":
+        return build_embedding_matcher(avoidance, lookahead_k, FakeEmbeddingExtractor())
+    return build_hybrid_matcher(avoidance, lookahead_k, variance_threshold=1000.0,
+                                embedding_extractor=FakeEmbeddingExtractor())
 
 
-def make_embedding():
-    return NearestNeighborMatcher(FakeEmbeddingExtractor(), CooldownAvoidance(6), lookahead_k=8)
-
-
-def make_hybrid():
-    shared = CooldownAvoidance(6)
-    return HybridMatcher(
-        NearestNeighborMatcher(ColorFeatureExtractor(), shared, lookahead_k=8),
-        NearestNeighborMatcher(FakeEmbeddingExtractor(), shared, lookahead_k=8),
-        variance_threshold=1000.0,
-    )
-
-
-def check_batching(name, make_matcher):
+def check_batching(kind):
     tiles, cells = make_images()
+    positions = [(i % GRID_WIDTH, i // GRID_WIDTH) for i in range(len(cells))]
 
-    matcher = make_matcher()
-    matcher.fit(tiles)
-    one_by_one = [matcher.query(cell) for cell in cells]
-
-    for batch_size in BATCH_SIZES:
-        matcher = make_matcher()
+    for name, options in AVOIDANCE_OPTIONS.items():
+        matcher = make_matcher(kind, options)
         matcher.fit(tiles)
-        batched = []
-        for i in range(0, len(cells), batch_size):
-            batched.extend(matcher.query_batch(cells[i:i + batch_size]))
+        one_by_one = [matcher.query(cell, position) for cell, position in zip(cells, positions)]
 
-        different = sum(a != b for a, b in zip(one_by_one, batched))
-        assert batched == one_by_one, (
-            f"{name}: batch size {batch_size} changed {different} of {len(cells)} tile choices")
-    print(f"test_batching ({name}): OK")
+        for batch_size in BATCH_SIZES:
+            matcher = make_matcher(kind, options)
+            matcher.fit(tiles)
+            batched = []
+            for i in range(0, len(cells), batch_size):
+                batched.extend(matcher.query_batch(cells[i:i + batch_size], positions[i:i + batch_size]))
+
+            different = sum(a != b for a, b in zip(one_by_one, batched))
+            assert batched == one_by_one, (
+                f"{kind}, {name}: batch size {batch_size} changed {different} of {len(cells)} tile choices")
+    print(f"test_batching ({kind}): OK")
 
 
 def test_color_batching():
-    check_batching("color", make_color)
+    check_batching("color")
 
 
 def test_embedding_batching():
-    check_batching("embedding", make_embedding)
+    check_batching("embedding")
 
 
 def test_hybrid_batching():
-    check_batching("hybrid", make_hybrid)
+    check_batching("hybrid")
 
     # Make sure the test really mixes both routes; otherwise it proves little.
     tiles, cells = make_images()
-    matcher = make_hybrid()
+    matcher = make_matcher("hybrid", AVOIDANCE_OPTIONS["cooldown"])
     matcher.fit(tiles)
     matcher.query_batch(cells)
     stats = matcher.stats()

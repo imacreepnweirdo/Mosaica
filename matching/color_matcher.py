@@ -1,26 +1,28 @@
 """
-Mean-RGB-color matching — the same technique as the original prototype,
-now expressed as a FeatureExtractor plugged into the generic matcher.
+Mean-color matching: each image is summarized by its average color, and the
+closest average wins. The average can be compared in RGB or in Lab (see
+core/color.py for why Lab is closer to what people see).
 """
 
 import numpy as np
+
+from mosaica.core.color import rgb_to_lab
 from mosaica.matching.base import FeatureExtractor, NearestNeighborMatcher
-from mosaica.matching.strategies import CooldownAvoidance, NoAvoidance
 
 
 class ColorFeatureExtractor(FeatureExtractor):
-    """Feature vector = the image's average (R, G, B)."""
+    """Feature vector = the image's average color, as (R, G, B) or (L, a, b)."""
+
+    def __init__(self, color_space="rgb"):
+        if color_space not in ("rgb", "lab"):
+            raise ValueError(f"Unknown color space: {color_space!r} (expected 'rgb' or 'lab')")
+        self.color_space = color_space
 
     def extract_batch(self, images):
-        return np.array([np.asarray(img).reshape(-1, 3).mean(axis=0) for img in images])
+        means = np.array([np.asarray(img).reshape(-1, 3).mean(axis=0) for img in images])
+        return rgb_to_lab(means) if self.color_space == "lab" else means
 
 
-def build_color_matcher(avoid_repeat_within=6, lookahead_k=8):
+def build_color_matcher(avoidance, lookahead_k, color_space="rgb"):
     """Convenience constructor: everything needed for color-based tile matching."""
-
-    avoidance = CooldownAvoidance(avoid_repeat_within) if avoid_repeat_within > 0 else NoAvoidance()
-    return NearestNeighborMatcher(
-        feature_extractor=ColorFeatureExtractor(),
-        avoidance=avoidance,
-        lookahead_k=max(lookahead_k, avoid_repeat_within + 1),
-    )
+    return NearestNeighborMatcher(ColorFeatureExtractor(color_space), avoidance, lookahead_k)

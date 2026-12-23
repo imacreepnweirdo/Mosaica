@@ -27,7 +27,6 @@ matching, just by normalizing first.
 import numpy as np
 
 from mosaica.matching.base import FeatureExtractor, NearestNeighborMatcher
-from mosaica.matching.strategies import CooldownAvoidance, NoAvoidance
 from mosaica.models.pretrained_embedding import PretrainedEmbeddingModel
 
 
@@ -50,12 +49,6 @@ class EmbeddingFeatureExtractor(FeatureExtractor):
         return _l2_normalize(raw)
 
 
-def build_embedding_matcher(avoid_repeat_within=6, lookahead_k=8, extractor=None):
+def build_embedding_matcher(avoidance, lookahead_k, extractor=None):
     """Convenience constructor: everything needed for embedding-based tile matching."""
-
-    avoidance = CooldownAvoidance(avoid_repeat_within) if avoid_repeat_within > 0 else NoAvoidance()
-    return NearestNeighborMatcher(
-        feature_extractor=extractor or EmbeddingFeatureExtractor(),
-        avoidance=avoidance,
-        lookahead_k=max(lookahead_k, avoid_repeat_within + 1),
-    )
+    return NearestNeighborMatcher(extractor or EmbeddingFeatureExtractor(), avoidance, lookahead_k)

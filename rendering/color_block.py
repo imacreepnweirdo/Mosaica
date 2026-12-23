@@ -15,7 +15,7 @@ class ColorBlockRenderer(Renderer):
         self.tile_height = tile_height
         self.gap = gap
 
-    def render(self, region_image):
+    def render(self, region_image, position=None):
         avg_color = tuple(
             int(c) for c in np.asarray(region_image).reshape(-1, 3).mean(axis=0)
         )

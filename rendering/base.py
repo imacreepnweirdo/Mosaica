@@ -9,9 +9,10 @@ from abc import ABC, abstractmethod
 
 class Renderer(ABC):
     @abstractmethod
-    def render(self, region_image):
+    def render(self, region_image, position=None):
         """
         region_image: PIL Image cropped from the target at this cell's location.
+        position: the cell's (column, row) in the grid; most renderers ignore it.
         Returns: a PIL Image, tile-sized, to paste in the output at the same position.
         """
         raise NotImplementedError

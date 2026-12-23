@@ -46,7 +46,7 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
 def _run_per_cell(target, output, renderer, cells, grid_height):
     for cell in cells:
         region = grid.crop_cell(target, cell)
-        patch = renderer.render(region)
+        patch = renderer.render(region, (cell.gx, cell.gy))
         output.paste(patch, (cell.left, cell.top))
 
         if cell.gx == 0 and cell.gy % 10 == 0:
@@ -57,7 +57,8 @@ def _run_batched(target, output, renderer, cells, batch_size, grid_height):
     for i in range(0, len(cells), batch_size):
         batch_cells = cells[i:i + batch_size]
         regions = [grid.crop_cell(target, cell) for cell in batch_cells]
-        patches = renderer.render_batch(regions)
+        positions = [(cell.gx, cell.gy) for cell in batch_cells]
+        patches = renderer.render_batch(regions, positions)
 
         for cell, patch in zip(batch_cells, patches):
             output.paste(patch, (cell.left, cell.top))

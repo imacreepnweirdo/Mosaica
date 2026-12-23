@@ -18,6 +18,8 @@ different textures apart).
 
 import numpy as np
 
+from mosaica.matching.base import choose_in_order
+
 # The one place this default lives; config.py and cli.py import it from here.
 DEFAULT_VARIANCE_THRESHOLD = 3000.0
 
@@ -58,11 +60,11 @@ class HybridMatcher:
         # Embedding matching is expensive -- cache codebook features.
         self.embedding_matcher.fit(tiles, cache_dir=cache_dir, cache_key=cache_key)
 
-    def query(self, region_image):
+    def query(self, region_image, position=None):
         """region_image: a PIL Image cropped from the target -> best tile index."""
-        return self.query_batch([region_image])[0]
+        return self.query_batch([region_image], [position])[0]
 
-    def query_batch(self, region_images):
+    def query_batch(self, region_images, positions=None):
         """
         Same result as calling query() once per image, for any batch size.
 
@@ -85,21 +87,20 @@ class HybridMatcher:
         variances = [region_variance(img) for img in region_images]
         self._variances.extend(variances)
 
-        color_positions = [i for i, v in enumerate(variances) if v < self.variance_threshold]
-        embedding_positions = [i for i, v in enumerate(variances) if v >= self.variance_threshold]
-        self._color_count += len(color_positions)
-        self._embedding_count += len(embedding_positions)
+        color_cells = [i for i, v in enumerate(variances) if v < self.variance_threshold]
+        embedding_cells = [i for i, v in enumerate(variances) if v >= self.variance_threshold]
+        self._color_count += len(color_cells)
+        self._embedding_count += len(embedding_cells)
 
         rankings = [None] * len(region_images)
-        for matcher, positions in ((self.color_matcher, color_positions),
-                                   (self.embedding_matcher, embedding_positions)):
-            ranked = matcher.rank_batch([region_images[i] for i in positions])
-            for position, ranking in zip(positions, ranked):
-                rankings[position] = ranking
+        for matcher, cell_numbers in ((self.color_matcher, color_cells),
+                                      (self.embedding_matcher, embedding_cells)):
+            ranked = matcher.rank_batch([region_images[i] for i in cell_numbers])
+            for i, ranking in zip(cell_numbers, ranked):
+                rankings[i] = ranking
 
         # Both matchers share one avoidance object, so either one works here.
-        avoidance = self.color_matcher.avoidance
-        return [avoidance.choose(ranking) for ranking in rankings]
+        return choose_in_order(self.color_matcher.avoidance, rankings, positions)
 
     def stats(self):
         """Summary of routing decisions made so far -- useful for tuning variance_threshold."""
@@ -118,28 +119,16 @@ class HybridMatcher:
         }
 
 
-def build_hybrid_matcher(avoid_repeat_within=6, lookahead_k=8, variance_threshold=DEFAULT_VARIANCE_THRESHOLD,
-                         embedding_extractor=None):
-    from mosaica.matching.base import NearestNeighborMatcher
-    from mosaica.matching.color_matcher import ColorFeatureExtractor
-    from mosaica.matching.embedding_matcher import EmbeddingFeatureExtractor
-    from mosaica.matching.strategies import CooldownAvoidance, NoAvoidance
+def build_hybrid_matcher(avoidance, lookahead_k, variance_threshold=DEFAULT_VARIANCE_THRESHOLD,
+                         color_space="rgb", embedding_extractor=None):
+    from mosaica.matching.color_matcher import build_color_matcher
+    from mosaica.matching.embedding_matcher import build_embedding_matcher
 
-    # Shared avoidance state: a single mosaic run uses BOTH matchers,
-    # routed per cell. If each matcher tracked its own "recently used"
-    # cooldown independently, a tile placed via the color path could be
-    # immediately reused via the embedding path right after (or vice
-    # versa), silently defeating repeat-avoidance. Sharing one avoidance
-    # instance means "recently used" means globally recently used,
-    # regardless of which path placed it.
-    shared_avoidance = CooldownAvoidance(avoid_repeat_within) if avoid_repeat_within > 0 else NoAvoidance()
-    k = max(lookahead_k, avoid_repeat_within + 1)
-
-    color_matcher = NearestNeighborMatcher(
-        feature_extractor=ColorFeatureExtractor(), avoidance=shared_avoidance, lookahead_k=k,
+    # Both matchers get the SAME avoidance object. With one each, a tile
+    # placed by the color matcher could be reused right away by the embedding
+    # matcher, because neither would know about the other's picks.
+    return HybridMatcher(
+        build_color_matcher(avoidance, lookahead_k, color_space),
+        build_embedding_matcher(avoidance, lookahead_k, embedding_extractor),
+        variance_threshold=variance_threshold,
     )
-    embedding_matcher = NearestNeighborMatcher(
-        feature_extractor=embedding_extractor or EmbeddingFeatureExtractor(), avoidance=shared_avoidance, lookahead_k=k,
-    )
-
-    return HybridMatcher(color_matcher, embedding_matcher, variance_threshold=variance_threshold)

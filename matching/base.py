@@ -42,8 +42,14 @@ class AvoidanceStrategy(ABC):
     """Decides which candidate (of several ranked matches) to actually use."""
 
     @abstractmethod
-    def choose(self, ranked_candidate_ids):
-        """ranked_candidate_ids: list of tile indices, best match first."""
+    def choose(self, ranked_candidate_ids, distances=None, position=None):
+        """
+        ranked_candidate_ids: list of tile indices, best match first.
+        distances: how far each candidate is from the cell, in the same order.
+        position: the cell's (column, row) in the grid.
+
+        Simple strategies ignore the last two.
+        """
         raise NotImplementedError
 
     def reset(self):
@@ -93,7 +99,8 @@ class NearestNeighborMatcher:
 
     def rank_batch(self, region_images):
         """
-        For each image, the indices of its closest tiles, best match first.
+        For each image, its closest tiles: a pair (tile indices, distances),
+        both ordered best match first.
 
         Has no memory: each image's ranking depends on that image alone, so
         any number of images can be ranked together. That is much faster for
@@ -107,20 +114,29 @@ class NearestNeighborMatcher:
 
         k = min(self.lookahead_k, self._n_tiles)
         features = self.feature_extractor.extract_batch(region_images)
-        _, candidate_idxs = self._tree.query(features, k=k)
+        distances, candidate_idxs = self._tree.query(features, k=k)
 
         # With k == 1 scipy drops the second dimension; put it back.
-        return np.reshape(candidate_idxs, (len(region_images), k)).tolist()
+        shape = (len(region_images), k)
+        return list(zip(np.reshape(candidate_idxs, shape).tolist(), np.reshape(distances, shape).tolist()))
 
-    def query(self, region_image):
+    def query(self, region_image, position=None):
         """region_image: a PIL Image cropped from the target -> best tile index."""
-        return self.query_batch([region_image])[0]
+        return self.query_batch([region_image], [position])[0]
 
-    def query_batch(self, region_images):
+    def query_batch(self, region_images, positions=None):
         """
         Same result as calling query() once per image in order, only faster.
 
-        Ranking is done for all images at once. Choosing remembers recent
-        picks (the cooldown), so it still runs one image at a time, in order.
+        Ranking is done for all images at once. Choosing remembers earlier
+        picks, so it still runs one image at a time, in order.
         """
-        return [self.avoidance.choose(ranking) for ranking in self.rank_batch(region_images)]
+        return choose_in_order(self.avoidance, self.rank_batch(region_images), positions)
+
+
+def choose_in_order(avoidance, rankings, positions=None):
+    """Pick one tile per cell, one cell at a time, so avoidance sees picks in grid order."""
+    if positions is None:
+        positions = [None] * len(rankings)
+    return [avoidance.choose(tile_ids, distances, position)
+            for (tile_ids, distances), position in zip(rankings, positions)]
