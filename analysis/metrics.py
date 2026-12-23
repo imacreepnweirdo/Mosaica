@@ -6,6 +6,10 @@ Numbers that describe how good a mosaic is.
                            separate tiles melt together. Lower is better.
   structure                SSIM on blurred greyscale: are the shapes and edges
                            still there? 1 is identical, 0 is unrelated.
+  detail                   the same score with hardly any blur: do the patterns
+                           INSIDE each tile line up with the target? This is
+                           what texture matching could improve, and structure
+                           cannot see it. Always low for a mosaic.
   repeat_above             % of cells with the same tile directly above.
   repeat_near              % of cells whose tile was already placed within
                            2 cells (left, or in the two rows above).
@@ -25,6 +29,7 @@ from mosaica.core.color import color_difference
 # Blur strength measured in cells, so it means the same for any cell size.
 NEAR_BLUR_CELLS = 0.5
 FAR_BLUR_CELLS = 2.0
+DETAIL_BLUR_CELLS = 0.125
 
 
 def blur(rgb, sigma):
@@ -54,11 +59,14 @@ def picture_scores(target, mosaic, cell_size):
     near_target, near_mosaic = blur(target, NEAR_BLUR_CELLS * cell_size), blur(mosaic, NEAR_BLUR_CELLS * cell_size)
     far_target, far_mosaic = blur(target, FAR_BLUR_CELLS * cell_size), blur(mosaic, FAR_BLUR_CELLS * cell_size)
 
+    fine_target, fine_mosaic = blur(target, DETAIL_BLUR_CELLS * cell_size), blur(mosaic, DETAIL_BLUR_CELLS * cell_size)
+
     grey = np.array([0.299, 0.587, 0.114])
     return {
         "color_near": float(color_difference(near_target, near_mosaic).mean()),
         "color_far": float(color_difference(far_target, far_mosaic).mean()),
         "structure": ssim(near_target @ grey, near_mosaic @ grey, NEAR_BLUR_CELLS * cell_size),
+        "detail": ssim(fine_target @ grey, fine_mosaic @ grey, 1.5 * DETAIL_BLUR_CELLS * cell_size),
     }
 
 

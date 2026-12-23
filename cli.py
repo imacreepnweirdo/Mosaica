@@ -38,6 +38,12 @@ def main():
                               "'flat' (routed to color matching) rather than 'textured' (routed to embedding "
                               "matching). 3000 is calibrated against real photo variance, not synthetic test "
                               "images -- see the routing stats printed after each run to tune further.")
+    parser.add_argument("--embedding-layer", choices=["layer1", "layer2", "layer3", "layer4"],
+                         default=MosaicConfig.embedding_layer,
+                         help="embedding/hybrid matchers only: which ResNet-18 stage to take features from")
+    parser.add_argument("--embedding-input-size", type=int, default=MosaicConfig.embedding_input_size,
+                         help="embedding/hybrid matchers only: cells are resized to this many pixels for the CNN; "
+                              "64 is much faster than 224")
     parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE,
                          help="embedding/hybrid matchers only: how many cells' CNN embeddings to compute per "
                               "forward pass. Bigger = faster (up to your CPU/GPU memory limit), smaller = less "
@@ -71,6 +77,8 @@ def main():
         codebook_dir=args.codebook_dir,
         matcher=args.matcher,
         variance_threshold=args.variance_threshold,
+        embedding_layer=args.embedding_layer,
+        embedding_input_size=args.embedding_input_size,
         color_space=args.color_space,
         avoid_radius=args.avoid_radius,
         avoid_repeat_within=args.avoid_repeat_within,

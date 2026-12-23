@@ -119,8 +119,8 @@ class HybridMatcher:
         }
 
 
-def build_hybrid_matcher(avoidance, lookahead_k, variance_threshold=DEFAULT_VARIANCE_THRESHOLD,
-                         color_space="rgb", embedding_extractor=None):
+def build_hybrid_matcher(avoidance, lookahead_k, embedding_extractor,
+                         variance_threshold=DEFAULT_VARIANCE_THRESHOLD, color_space="rgb"):
     from mosaica.matching.color_matcher import build_color_matcher
     from mosaica.matching.embedding_matcher import build_embedding_matcher
 

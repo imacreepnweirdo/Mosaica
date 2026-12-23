@@ -66,8 +66,7 @@ def make_matcher(kind, options):
         return build_color_matcher(avoidance, lookahead_k, color_space="lab")
     if kind == "embedding":
         return build_embedding_matcher(avoidance, lookahead_k, FakeEmbeddingExtractor())
-    return build_hybrid_matcher(avoidance, lookahead_k, variance_threshold=1000.0,
-                                embedding_extractor=FakeEmbeddingExtractor())
+    return build_hybrid_matcher(avoidance, lookahead_k, FakeEmbeddingExtractor(), variance_threshold=1000.0)
 
 
 def check_batching(kind):

@@ -28,6 +28,8 @@ class MosaicConfig:
     # README. For the original look: "rgb", radius 0, variety 0, shift 0.
     color_space: str = "lab"  # "lab" or "rgb": how average colors are compared
     avoid_radius: int = 2  # ban tiles placed within this many cells, in any direction; 0 = off
+    embedding_layer: str = "layer1"  # which ResNet-18 stage to use: layer1 to layer4
+    embedding_input_size: int = 64  # tiles are resized to this before the CNN sees them
     avoid_repeat_within: int = 6  # used when avoid_radius is 0: ban the last N tiles placed
     variety: float = 0.1  # 0.1 = choose randomly among tiles up to 10% worse than the best
     seed: int = 0  # for variety: same seed, same picture
@@ -77,7 +79,12 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         # A stand-in extractor must never write to the real CNN's cache.
         use_feature_cache = config.use_cache and embedding_extractor is None
         signature = folder_signature(config.codebook_dir)
-        embedding_cache_key = f"embeddings_{signature}_{config.tile_width}x{config.tile_height}_resnet18"
+        embedding_cache_key = (f"embeddings_{signature}_{config.tile_width}x{config.tile_height}"
+                               f"_resnet18_{config.embedding_layer}_{config.embedding_input_size}px")
+
+        if config.matcher in ("embedding", "hybrid") and embedding_extractor is None:
+            from mosaica.matching.embedding_matcher import EmbeddingFeatureExtractor
+            embedding_extractor = EmbeddingFeatureExtractor(config.embedding_layer, config.embedding_input_size)
 
         avoidance, lookahead_k = build_avoidance(
             config.avoid_repeat_within, config.avoid_radius, config.variety, config.seed)
@@ -94,8 +101,8 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
 
         elif config.matcher == "hybrid":
             from mosaica.matching.hybrid_matcher import build_hybrid_matcher
-            matcher = build_hybrid_matcher(avoidance, lookahead_k, config.variance_threshold,
-                                           config.color_space, embedding_extractor)
+            matcher = build_hybrid_matcher(avoidance, lookahead_k, embedding_extractor,
+                                           config.variance_threshold, config.color_space)
             cache_key = embedding_cache_key  # only the embedding half of the hybrid needs this
 
         else:

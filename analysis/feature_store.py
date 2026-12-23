@@ -107,7 +107,7 @@ def fill_pipeline_cache():
     names = [os.path.basename(p) for p in find_images(PHOTOS_DIR)]
     for target, file_name in TARGETS.items():
         keep = [i for i, name in enumerate(names) if name != file_name]
-        key = f"embeddings_{folder_signature(codebook_without(target))}_{CELL}x{CELL}_resnet18"
+        key = f"embeddings_{folder_signature(codebook_without(target))}_{CELL}x{CELL}_resnet18_layer4_224px"
         cache.save(CACHE_DIR, key, vectors[keep])
 
 
@@ -118,11 +118,11 @@ def main():
     args = parser.parse_args()
 
     import torch
-    from mosaica.models.pretrained_embedding import PretrainedEmbeddingModel
+    from torchvision.models import ResNet18_Weights, resnet18
 
     if args.threads:
         torch.set_num_threads(args.threads)
-    model = PretrainedEmbeddingModel(device="cpu").model.to(memory_format=torch.channels_last)
+    model = resnet18(weights=ResNet18_Weights.DEFAULT).eval().to(memory_format=torch.channels_last)
 
     for name in args.names:
         for input_size in INPUT_SIZES:

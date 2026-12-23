@@ -22,7 +22,7 @@ def test_picture_scores():
     picture = np.kron(rng.integers(0, 256, (6, 6, 3)), np.ones((16, 16, 1))).astype(np.uint8)
 
     same = picture_scores(picture, picture, 16)
-    assert same["color_near"] == 0 and same["color_far"] == 0 and same["structure"] > 0.999
+    assert same["color_near"] == 0 and same["color_far"] == 0 and same["structure"] > 0.999 and same["detail"] > 0.999
 
     brighter = np.clip(picture.astype(int) + 30, 0, 255)
     unrelated = rng.permutation(picture.reshape(-1, 3)).reshape(picture.shape)

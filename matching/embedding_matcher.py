@@ -27,7 +27,6 @@ matching, just by normalizing first.
 import numpy as np
 
 from mosaica.matching.base import FeatureExtractor, NearestNeighborMatcher
-from mosaica.models.pretrained_embedding import PretrainedEmbeddingModel
 
 
 def _l2_normalize(features):
@@ -39,16 +38,18 @@ def _l2_normalize(features):
 class EmbeddingFeatureExtractor(FeatureExtractor):
     """Feature vector = L2-normalized pretrained-CNN embedding."""
 
-    def __init__(self, model: PretrainedEmbeddingModel = None):
-        # Accepting a pre-built model lets tests/scripts reuse one instance
-        # instead of reloading the network weights repeatedly.
-        self.model = model or PretrainedEmbeddingModel()
+    def __init__(self, layer="layer4", input_size=224):
+        # Imported here because loading torch takes seconds, and matching
+        # with a stand-in extractor does not need it.
+        from mosaica.models.pretrained_embedding import PretrainedEmbeddingModel
+
+        self.model = PretrainedEmbeddingModel(layer=layer, input_size=input_size)
 
     def extract_batch(self, images):
         raw = self.model.embed_batch(images)
         return _l2_normalize(raw)
 
 
-def build_embedding_matcher(avoidance, lookahead_k, extractor=None):
+def build_embedding_matcher(avoidance, lookahead_k, extractor):
     """Convenience constructor: everything needed for embedding-based tile matching."""
-    return NearestNeighborMatcher(extractor or EmbeddingFeatureExtractor(), avoidance, lookahead_k)
+    return NearestNeighborMatcher(extractor, avoidance, lookahead_k)

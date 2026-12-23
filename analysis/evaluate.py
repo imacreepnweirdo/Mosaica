@@ -30,7 +30,8 @@ CELL = 16
 
 # The original look, written out in full so that changing the defaults in
 # MosaicConfig can never silently change what these names mean.
-OLD = {"color_space": "rgb", "avoid_radius": 0, "avoid_repeat_within": 6, "variety": 0.0, "color_shift": 0.0}
+OLD = {"color_space": "rgb", "avoid_radius": 0, "avoid_repeat_within": 6, "variety": 0.0, "color_shift": 0.0,
+       "embedding_layer": "layer4", "embedding_input_size": 224}
 
 # name -> the MosaicConfig options to use
 SETTINGS = {
@@ -57,6 +58,16 @@ SETTINGS = {
                                      "variety": 0.1, "color_shift": 0.5},
 }
 
+# The best color-only setting so far; everything below changes only the matcher.
+NEW = {"avoid_radius": 2, "color_space": "lab", "variety": 0.1, "color_shift": 0.3}
+
+for _matcher in ("embedding", "hybrid"):
+    for _size in (224, 64):
+        for _layer in ("layer1", "layer2", "layer3", "layer4"):
+            SETTINGS[f"new_{_matcher}_{_layer}_{_size}"] = {
+                **NEW, "matcher": _matcher, "variance_threshold": 3000.0,
+                "embedding_layer": _layer, "embedding_input_size": _size}
+
 
 def score_target(setting, name):
     """Make one mosaic and return its scores."""
@@ -68,7 +79,9 @@ def score_target(setting, name):
                           tile_width=CELL, tile_height=CELL,
                           codebook_dir=codebook_without(name), cache_dir=CACHE_DIR, **SETTINGS[setting])
 
-    extractor = StoredFeatureExtractor(name) if config.matcher != "color" else None
+    extractor = None
+    if config.matcher != "color":
+        extractor = StoredFeatureExtractor(name, config.embedding_layer, config.embedding_input_size)
 
     with contextlib.redirect_stdout(io.StringIO()):  # hide the progress messages
         renderer = build_renderer(config, embedding_extractor=extractor)
@@ -108,7 +121,7 @@ def write_table():
             columns = list(next(iter(per_target.values())))
             lines += ["| setting | " + " | ".join(columns) + " |", "|---" * (len(columns) + 1) + "|"]
         averages = [np.mean([scores[c] for scores in per_target.values()]) for c in columns]
-        cells = [f"{v:.3f}" if c == "structure" else f"{v:.1f}" for c, v in zip(columns, averages)]
+        cells = [f"{v:.3f}" if c in ("structure", "detail") else f"{v:.1f}" for c, v in zip(columns, averages)]
         lines.append(f"| {setting} | " + " | ".join(cells) + " |")
 
     table = "\n".join(lines)

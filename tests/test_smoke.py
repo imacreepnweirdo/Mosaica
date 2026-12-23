@@ -130,6 +130,21 @@ def test_photo_mode_embedding(tmp_dir, target_path, codebook_dir):
     print("test_photo_mode_embedding (cached): OK")
 
 
+def test_embedding_settings_have_own_cache(tmp_dir, target_path, codebook_dir):
+    """Features from different layers or input sizes must never be mixed up."""
+    if _load_pretrained_model_or_skip("test_embedding_settings_have_own_cache") is None:
+        return
+
+    cache_dir = os.path.join(tmp_dir, "cache_settings")
+    for layer, input_size in [("layer1", 64), ("layer2", 64), ("layer2", 32)]:
+        build_renderer(MosaicConfig(mode="photo", target_path=target_path, output_path="unused.png",
+                                    tile_width=8, tile_height=8, codebook_dir=codebook_dir, cache_dir=cache_dir,
+                                    matcher="embedding", embedding_layer=layer, embedding_input_size=input_size))
+    names = [name for name in os.listdir(cache_dir) if name.startswith("embeddings_")]
+    assert len(names) == 3, names
+    print("test_embedding_settings_have_own_cache: OK")
+
+
 def test_photo_mode_hybrid(tmp_dir, codebook_dir):
     model = _load_pretrained_model_or_skip("test_photo_mode_hybrid")
     if model is None:
@@ -216,6 +231,7 @@ if __name__ == "__main__":
         test_photo_mode(tmp_dir, target_path, codebook_dir)
         test_pretrained_embedding_shape(tmp_dir)
         test_photo_mode_embedding(tmp_dir, target_path, codebook_dir)
+        test_embedding_settings_have_own_cache(tmp_dir, target_path, codebook_dir)
         test_photo_mode_hybrid(tmp_dir, codebook_dir)
         test_different_batch_sizes_agree(tmp_dir, target_path, codebook_dir)
         test_invalid_mode_raises(tmp_dir, target_path)
