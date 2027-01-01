@@ -66,17 +66,20 @@ target image
 
 ```
 mosaica/
-  core/       grid.py, pipeline.py, color.py (RGB → Lab), config.py (options → Renderer factory)
+  core/       grid.py, pipeline.py, color.py (RGB → Lab), config.py (options → Renderer factory),
+              photo.py (the one place photos are opened)
   codebook/   scanner.py, cache.py, loader.py
   matching/   base.py (interfaces + NearestNeighborMatcher), color_matcher.py, embedding_matcher.py,
               hybrid_matcher.py, strategies.py
   rendering/  base.py, color_block.py, photo_tile.py
   models/     pretrained_embedding.py (ResNet-18 feature extractor)
-  analysis/   targets.py, feature_store.py, metrics.py, evaluate.py, run_baseline.py, embedding_speed.py
+  analysis/   targets.py, feature_store.py, metrics.py, evaluate.py, run_baseline.py, embedding_speed.py,
+              family_targets.py (test targets and customer set for the gift product)
   web/        app.py, templates/index.html (local demo)
   examples/   inspect_embedding.py, fetch_codebook_images.py
   cli.py      argparse entry point
-  tests/      test_smoke.py, test_batching.py, test_options.py, test_metrics.py, test_web.py
+  tests/      test_smoke.py, test_batching.py, test_options.py, test_metrics.py, test_web.py,
+              test_photos.py, test_fetch.py, test_family_targets.py
 ```
 
 ## Status
@@ -265,6 +268,25 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 
 After a hybrid run, the routing stats show how many cells went each way and the cutoff that was used.
 
+### Photos from phones
+
+`core/photo.py` opens every photo, for tiles, targets and the web page:
+
+- **Rotation.** Phones save many photos sideways with a note saying how to turn them. The note is applied.
+- **Colors.** Photos with an embedded color profile, such as Display P3 from iPhones, are converted to sRGB.
+- **Formats.** JPEG, PNG, WebP, BMP and HEIC/HEIF.
+
+Damaged files, photos with a side under 100 pixels and exact copies are skipped, and the run says why:
+
+```
+[codebook] usable photos: 50, skipped: 3
+  - WhatsApp copy.jpg: an exact copy of IMG_9345636.jpg
+  - broken.jpg: it is damaged: part of the picture is missing
+  - preview.jpg: too small to look good (64 x 48 pixels; each side needs at least 100)
+```
+
+Only byte-for-byte copies count as copies. The same picture saved again by another app is not noticed.
+
 ### Web demo
 
 ```bash
@@ -286,7 +308,16 @@ python -m mosaica.examples.inspect_embedding path/to/photo1.jpg path/to/photo2.j
 python -m mosaica.examples.fetch_codebook_images --query "nature" --count 200 --out-dir photos
 ```
 
-Requires a free [Pexels API key](https://www.pexels.com/api/), set as `PEXELS_API_KEY`.
+Requires a free [Pexels API key](https://www.pexels.com/api/), set as `PEXELS_API_KEY` or in a `.env` file. A `manifest.json` in the folder records where each photo came from.
+
+The family photos used to test the gift product (about 250, 50 MB, not in the repository) come from a fixed list of searches plus three sets showing the same family:
+
+```bash
+python -m mosaica.examples.fetch_codebook_images --test-photos   # into examples/test_photos/
+python -m mosaica.analysis.family_targets                        # contact sheet of the 8 targets and the customer set
+```
+
+Searches can return different photos later. These photos are for testing and demos only, not for training a model.
 
 ## Tests
 
@@ -298,6 +329,9 @@ python -m mosaica.tests.test_batching   # batching never changes the result
 python -m mosaica.tests.test_options    # avoidance, variety, color shift, tile size, threshold
 python -m mosaica.tests.test_metrics    # quality scores on cases with known answers
 python -m mosaica.tests.test_web        # web demo
+python -m mosaica.tests.test_photos     # rotation, color profiles, HEIC, bad files, old caches
+python -m mosaica.tests.test_fetch      # the Pexels downloader, without using the internet
+python -m mosaica.tests.test_family_targets
 ```
 
 No pytest needed. Only `test_smoke` uses the CNN weights. It skips those tests if the weights cannot be downloaded, so check that its output does not say `SKIPPED`.
@@ -306,6 +340,7 @@ No pytest needed. Only `test_smoke` uses the CNN weights. It skips those tests i
 
 ```
 pillow
+pillow-heif
 numpy
 scipy
 python-dotenv
