@@ -35,6 +35,21 @@ def grid_dimensions(image_width, image_height, cell_width, cell_height):
     return grid_width, grid_height
 
 
+def gridded_size(width, height, cell_width, cell_height, enlargement=1, tiles_across=None):
+    """
+    The size a photo is scaled to before it is cut into cells.
+
+    tiles_across: make the picture exactly this many cells wide, whatever the
+        photo's size. The height is rounded to whole cells, so nothing is cut
+        off at the edges; the picture's shape changes by half a cell at most.
+    """
+    if tiles_across is None:
+        return width * enlargement, height * enlargement
+    new_width = tiles_across * cell_width
+    rows = max(1, round(new_width * height / width / cell_height))
+    return new_width, rows * cell_height
+
+
 def iter_cells(image_width, image_height, cell_width, cell_height):
     """
     Yield every Cell in the grid, left-to-right, top-to-bottom.

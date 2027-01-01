@@ -18,6 +18,8 @@ class MosaicConfig:
     tile_width: int = 16  # size of one cell in the target
     tile_height: int = 16
     enlargement: int = 1
+    tiles_across: Optional[int] = None  # None = one tile per tile_width pixels of the target
+    overlay: float = 0.0  # 0 to 0.3: how much of the target to blend over the finished mosaic
     output_tile_width: Optional[int] = None  # how big each cell is drawn; None = same as the cell
 
     # photo mode only

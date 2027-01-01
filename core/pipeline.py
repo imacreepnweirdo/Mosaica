@@ -13,6 +13,7 @@ the simple per-cell path automatically; nothing about them needs to change.
 
 from PIL import Image
 from mosaica.core import grid
+from mosaica.core.overlay import add_overlay
 from mosaica.core.photo import open_photo, photo_size
 
 DEFAULT_BATCH_SIZE = 128
@@ -24,14 +25,13 @@ class OutputTooLargeError(ValueError):
 
 
 def plan_output_size(target_path, tile_width, tile_height, enlargement=1, output_tile_size=None,
-                     max_output_pixels=DEFAULT_MAX_OUTPUT_PIXELS):
+                     max_output_pixels=DEFAULT_MAX_OUTPUT_PIXELS, tiles_across=None):
     """
     Work out the finished picture's (width, height) without making it.
     Raises OutputTooLargeError if that is more than max_output_pixels.
     """
-    target_width, target_height = photo_size(target_path)
-    columns, rows = grid.grid_dimensions(
-        target_width * enlargement, target_height * enlargement, tile_width, tile_height)
+    target_size = grid.gridded_size(*photo_size(target_path), tile_width, tile_height, enlargement, tiles_across)
+    columns, rows = grid.grid_dimensions(*target_size, tile_width, tile_height)
     if columns == 0 or rows == 0:
         raise ValueError("the target is smaller than one cell; use a smaller cell size or --enlargement")
 
@@ -48,22 +48,24 @@ def plan_output_size(target_path, tile_width, tile_height, enlargement=1, output
 
 def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enlargement=1,
                batch_size=DEFAULT_BATCH_SIZE, output_tile_size=None,
-               max_output_pixels=DEFAULT_MAX_OUTPUT_PIXELS, progress=None):
+               max_output_pixels=DEFAULT_MAX_OUTPUT_PIXELS, progress=None, tiles_across=None, overlay=0.0):
     """
     tile_width, tile_height: size of one cell in the target.
     output_tile_size: (width, height) each cell is drawn at. Default: the cell size.
         The renderer must have been built for the same size.
     progress: optional function called as progress(cells_done, cells_total).
+    tiles_across: scale the target so the mosaic is this many tiles wide.
+    overlay: 0 to 0.3, how much of the target to blend over the finished mosaic.
     """
     out_width, out_height = plan_output_size(
-        target_path, tile_width, tile_height, enlargement, output_tile_size, max_output_pixels)
+        target_path, tile_width, tile_height, enlargement, output_tile_size, max_output_pixels, tiles_across)
     output_tile_size = output_tile_size or (tile_width, tile_height)
 
-    target = open_photo(target_path)
-    if enlargement != 1:
-        target = target.resize(
-            (target.width * enlargement, target.height * enlargement), Image.LANCZOS
-        )
+    photo = open_photo(target_path)
+    target = photo
+    target_size = grid.gridded_size(photo.width, photo.height, tile_width, tile_height, enlargement, tiles_across)
+    if target_size != photo.size:
+        target = photo.resize(target_size, Image.LANCZOS)
 
     grid_width, grid_height = grid.grid_dimensions(target.width, target.height, tile_width, tile_height)
     print(f"[pipeline] target {target.width}x{target.height} -> grid {grid_width}x{grid_height}"
@@ -81,6 +83,12 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
         _run_batched(target, output, renderer, cells, batch_size, output_tile_size, progress)
     else:
         _run_per_cell(target, output, renderer, cells, output_tile_size, progress)
+
+    # Cells left over at the right and bottom edges are not in the mosaic, so
+    # the overlay must leave out the same part of the photo.
+    scale_x, scale_y = photo.width / target.width, photo.height / target.height
+    covered = (0, 0, grid_width * tile_width * scale_x, grid_height * tile_height * scale_y)
+    add_overlay(output, photo, overlay, covered)
 
     output.save(output_path)
     print(f"[pipeline] saved -> {output_path}")

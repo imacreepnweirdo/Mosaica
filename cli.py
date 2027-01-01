@@ -10,6 +10,7 @@ import argparse
 
 from mosaica.codebook.crops import MAX_CROPS
 from mosaica.core.config import MosaicConfig, build_renderer
+from mosaica.core.overlay import MAX_OVERLAY
 from mosaica.core.photo import PhotoError
 from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, DEFAULT_MAX_OUTPUT_PIXELS, plan_output_size, run_mosaic
 
@@ -39,6 +40,13 @@ def main():
     parser.add_argument("--max-output-megapixels", type=float, default=DEFAULT_MAX_OUTPUT_PIXELS / 1e6,
                          help="stop if the finished picture would be larger than this")
     parser.add_argument("--enlargement", type=int, default=1, help="Upscale target before tiling for more detail")
+
+    parser.add_argument("--tiles-across", type=int, default=MosaicConfig.tiles_across,
+                         help="make the mosaic this many tiles wide, whatever the size of the target. "
+                              "Default: one tile for every --tile-width pixels of the target.")
+    parser.add_argument("--overlay", type=float, default=MosaicConfig.overlay,
+                         help=f"0 to {MAX_OVERLAY}: blend this much of the target over the finished mosaic. Makes "
+                              "faces clearer, but tints every tile.")
 
     # photo mode only
     parser.add_argument("--codebook-dir", default=None, help="Folder of images to use as tiles (photo mode)")
@@ -84,6 +92,12 @@ def main():
     parser.add_argument("--no-cache", action="store_true")
 
     args = parser.parse_args()
+    if args.tiles_across is not None and args.tiles_across < 1:
+        parser.error("--tiles-across must be at least 1")
+    if args.tiles_across is not None and args.enlargement != 1:
+        parser.error("use either --tiles-across or --enlargement, not both")
+    if not 0 <= args.overlay <= MAX_OVERLAY:
+        parser.error(f"--overlay must be between 0 and {MAX_OVERLAY}")
 
     config = MosaicConfig(
         mode=args.mode,
@@ -92,6 +106,8 @@ def main():
         tile_width=args.tile_width,
         tile_height=args.tile_height,
         enlargement=args.enlargement,
+        tiles_across=args.tiles_across,
+        overlay=args.overlay,
         output_tile_width=args.output_tile_width,
         codebook_dir=args.codebook_dir,
         crops=args.crops,
@@ -115,11 +131,12 @@ def main():
     try:
         # Check the size first: preparing the codebook can be slow.
         plan_output_size(config.target_path, config.tile_width, config.tile_height, config.enlargement,
-                         config.output_tile_size, max_output_pixels)
+                         config.output_tile_size, max_output_pixels, config.tiles_across)
         renderer = build_renderer(config)
         run_mosaic(config.target_path, config.output_path, renderer, config.tile_width, config.tile_height,
                    config.enlargement, batch_size=args.batch_size, output_tile_size=config.output_tile_size,
-                   max_output_pixels=max_output_pixels)
+                   max_output_pixels=max_output_pixels, tiles_across=config.tiles_across,
+                   overlay=config.overlay)
     except PhotoError as error:  # tile photos with problems are skipped, so this is always the target
         parser.error(f"the target photo {config.target_path} cannot be used: {error}")
     except ValueError as error:

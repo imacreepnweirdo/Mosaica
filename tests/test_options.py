@@ -85,6 +85,51 @@ def test_output_tile_size(folder):
     print("test_output_tile_size: OK")
 
 
+def test_tiles_across(folder):
+    """The grid follows the option, not the photo's size, and nothing is cut off."""
+    path = os.path.join(folder, "wide.png")
+    for size in [(300, 200), (1111, 741)]:
+        Image.linear_gradient("L").resize(size).convert("RGB").save(path)
+        planned = plan_output_size(path, 16, 16, tiles_across=30)
+        config = MosaicConfig(mode="color", target_path=path, output_path="unused", tiles_across=30)
+        made = run_mosaic(path, os.path.join(folder, "out.png"), build_renderer(config), 16, 16,
+                          tiles_across=config.tiles_across)
+        assert planned == made.size == (30 * 16, 20 * 16)
+        assert made.getpixel((0, made.height - 1))[0] > 240, "the bottom edge of the photo is missing"
+    print("test_tiles_across: OK")
+
+
+def test_overlay(folder):
+    """0 changes nothing; 0.3 is exactly 70% mosaic and 30% photo, lined up with it."""
+    config = make_config(folder, output_tile_width=40)
+    photo = Image.open(config.target_path)
+    results = {}
+    for overlay in (0, 0.3):
+        results[overlay] = np.asarray(run_mosaic(
+            config.target_path, config.output_path, build_renderer(config), 16, 16,
+            output_tile_size=config.output_tile_size, overlay=overlay), dtype=float)
+    expected = 0.7 * results[0] + 0.3 * np.asarray(photo.resize((160, 120), Image.LANCZOS), dtype=float)
+    assert np.abs(results[0.3] - expected).max() <= 1
+
+    # A tall picture is blended in strips, and leftover edges are not stretched into view.
+    path = os.path.join(folder, "tall.png")
+    tall = Image.linear_gradient("L").resize((70, 1000)).convert("RGB")
+    tall.save(path)
+    plain = MosaicConfig(mode="color", target_path=path, output_path=config.output_path)
+    made = run_mosaic(path, plain.output_path, build_renderer(plain), 16, 16, overlay=0.3)
+    without = run_mosaic(path, plain.output_path, build_renderer(plain), 16, 16)
+    expected = Image.blend(without, tall.crop((0, 0, 64, 992)), 0.3)
+    assert np.abs(np.asarray(made, dtype=int) - np.asarray(expected, dtype=int)).max() <= 1
+
+    try:
+        run_mosaic(config.target_path, config.output_path, build_renderer(config), 16, 16, overlay=0.5)
+    except ValueError as error:
+        assert "overlay" in str(error)
+    else:
+        raise AssertionError("expected ValueError")
+    print("test_overlay: OK")
+
+
 def test_huge_output_is_refused(folder):
     config = make_config(folder)
     try:
@@ -160,4 +205,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         test_output_tile_size(folder)
         test_huge_output_is_refused(folder)
+        test_tiles_across(folder)
+        test_overlay(folder)
     print("\nAll option tests passed.")
