@@ -71,6 +71,8 @@ def main(arguments=None):
                          "drawn large, over 3 x 3 cells, in that order.")
     parser.add_argument("--numbered-preview", help="with --photo-list: also save a small copy of the mosaic here, "
                          "with numbers on the large photos")
+    parser.add_argument("--every-photo", action=argparse.BooleanOptionalAction, default=MosaicConfig.every_photo,
+                        help="photo mode: use every photo at least once, even if its colors never fit best")
     parser.add_argument("--crops", type=int, default=MosaicConfig.crops, choices=range(1, MAX_CROPS + 1),
                          help="photo mode: the most tiles to cut from one photo. 1 uses each photo whole; 7 adds "
                               "up to 6 closer crops. All crops count as the same photo for repeats.")
@@ -152,6 +154,7 @@ def main(arguments=None):
         crops=args.crops,
         use_faces=not args.no_faces,
         photo_list=args.photo_list,
+        every_photo=args.every_photo,
         matcher=args.matcher,
         variance_threshold=args.variance_threshold,
         variance_percentile=args.variance_percentile,

@@ -195,6 +195,8 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 
 Each starred photo is drawn over 3 x 3 cells from its original file, centered on its faces, with its real colors and no overlay. The large photos go in reading order, in lines from left to right and top to bottom, where their colors fit best. They never cover a face in the target and stay 2 cells away from the edges and 3 from each other. If not all of them fit, the run says which ones stay normal tiles. `--numbered-preview` saves a separate small picture that shows where each one went.
 
+**Every photo appears at least once**, and a large one counts. Photos that never fit best are added where they change the colors least, but not on a face in the target. If there are more photos than room, the run says so before it starts drawing, leaves out the last ones in the order, and tells how many tiles across would be enough.
+
 Without a list, photos are ordered by the date they were taken, then by file name, with 2 before 10. The run says which way was used.
 
 Measurements and tradeoffs: [docs/family_results.md](docs/family_results.md). For the looks from before, see [Usage](#usage).
@@ -294,11 +296,11 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 
 # the look from before the family photo options: whole photos, a grid from the photo's size, no overlay
 python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ \
-    --crops 1 --no-faces --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0
+    --crops 1 --no-faces --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0 --no-every-photo
 
 # the very first look, from before any of these options existed
 python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ \
-    --crops 1 --no-faces --tiles-across 0 --fill-order rows --color-shift 0 --overlay 0 \
+    --crops 1 --no-faces --tiles-across 0 --fill-order rows --color-shift 0 --overlay 0 --no-every-photo \
     --color-space rgb --avoid-radius 0 --variety 0
 ```
 
@@ -313,6 +315,7 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 | `--crops` | 7 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |
 | `--photo-list` | none | JSON file with the photos in order; starred ones are drawn large (see [Order and large photos](#order-and-large-photos)) |
 | `--numbered-preview` | none | with `--photo-list`: also save a small copy with numbers on the large photos |
+| `--every-photo`, `--no-every-photo` | on | use every photo at least once, even if its colors never fit best |
 | `--no-faces` | off | do not look for faces, so tiles can cut through them, and `--tiles-across auto` cannot use them |
 | `--matcher` | color | `color`, `embedding` or `hybrid` |
 | `--color-space` | lab | compare average colors in `lab` or `rgb` |

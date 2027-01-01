@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 
 
 class Renderer(ABC):
-    def place_large_photos(self, cell_colors, on_face):
+    def plan_layout(self, cell_colors, on_face):
         """
         Called first. A renderer that draws some photos over several cells decides
         here where they go, and returns the cells they cover as a set of (column, row).
@@ -17,6 +17,13 @@ class Renderer(ABC):
         on_face: True for the cells on a face, [row, column].
         """
         return set()
+
+    def add_unused_photos(self):
+        """
+        Called when every cell has its tile. A renderer that must use every photo
+        changes some tiles here, and returns the (column, row) of those cells.
+        """
+        return []
 
     def draw_large_photos(self, output):
         """Called last, after the overlay: draw them into the finished picture."""

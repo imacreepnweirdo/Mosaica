@@ -3,11 +3,13 @@ Photo-tile rendering: each cell is replaced by a real codebook image, chosen
 by a matcher (color, embedding or hybrid).
 """
 
+import math
 from collections import Counter
 
 import numpy as np
 from PIL import Image
 
+from mosaica.core.color import rgb_to_lab
 from mosaica.rendering.base import Renderer
 from mosaica.rendering.large_photos import LargePhoto, choose_places
 
@@ -17,7 +19,8 @@ def mean_color(image):
 
 
 class PhotoTileRenderer(Renderer):
-    def __init__(self, matcher, tiles, color_shift=0.0, photo_of=None, photos=None, starred=()):
+    def __init__(self, matcher, tiles, color_shift=0.0, photo_of=None, photos=None, starred=(),
+                 photo_order=None):
         """
         matcher: a fitted matcher (matcher.fit(tiles) already called)
         tiles: the photos to draw, in the same order the matcher was fit on.
@@ -29,6 +32,8 @@ class PhotoTileRenderer(Renderer):
             file names (see Codebook in codebook/loader.py). Default: each
             tile is its own photo.
         starred: (photo number, picture) of each photo to draw over 3 x 3 cells, in order.
+        photo_order: photo numbers, first one first. Then every photo is used at least once,
+            or the first ones if there are too many. None = unused photos stay unused.
         """
         self.matcher = matcher
         self.tiles = tiles
@@ -38,11 +43,13 @@ class PhotoTileRenderer(Renderer):
         self.tile_at = {}  # position -> tile number drawn there; see Cell.position in core/grid.py
 
         self.starred = starred
+        self.photo_order = photo_order
         self.large_photos = []  # where they went: a list of LargePhoto, in reading order
 
         self._tile_means = [mean_color(tile) for tile in tiles]
 
-    def place_large_photos(self, cell_colors, on_face):
+    def plan_layout(self, cell_colors, on_face):
+        self._cell_colors, self._on_face = cell_colors, on_face
         places = choose_places([picture for _, picture in self.starred], cell_colors, on_face)
         self.large_photos = [LargePhoto(photo, *place, picture)
                              for (photo, picture), place in zip(self.starred, places) if place]
@@ -56,7 +63,64 @@ class PhotoTileRenderer(Renderer):
         if too_many:
             print(f"[large] only {len(self.large_photos)} of the {len(self.starred)} starred photos fit beside the "
                   f"faces. These stay normal tiles: {', '.join(too_many)}. To fit more, use more --tiles-across.")
-        return {cell for large in self.large_photos for cell in large.cells()}
+        covered = {cell for large in self.large_photos for cell in large.cells()}
+
+        # Enough room for every photo? Say so now, because drawing takes a while.
+        places = on_face.size - int(on_face.sum()) - len(covered)
+        small_photos = len(self.photos) - len(self.large_photos)
+        if self.photo_order is not None and small_photos > places:
+            across = math.ceil(on_face.shape[1] * math.sqrt(small_photos / max(places, 1)))
+            print(f"[photos] too many photos: {small_photos} photos need a tile, but there are only {places} tiles "
+                  f"away from the faces. Up to {small_photos - places} photos will be missing, the last ones in the "
+                  f"order. To fit all, use about --tiles-across {across}, or fewer photos.")
+        return covered
+
+    def add_unused_photos(self):
+        """
+        Every unused photo takes the cell where the color gets worse the least.
+
+        Never a cell on a face, and never the only use of another photo. If there
+        are not more photos than cells away from the faces, there always is such a
+        cell: otherwise each of those cells would have a different photo already.
+        An unused photo is nowhere else, so it cannot repeat near itself.
+        """
+        if self.photo_order is None:
+            return []
+        uses = np.zeros(len(self.photos), dtype=int)
+        for photo in [self.photo_of[tile] for tile in self.tile_at.values()] + [large.photo for large in self.large_photos]:
+            uses[photo] += 1
+        starred = {photo for photo, _ in self.starred}
+        unused = [photo for photo in self.photo_order if not uses[photo]]
+        unused.sort(key=lambda photo: photo not in starred)  # starred ones that found no large place go first
+
+        cells = sorted(cell for cell in self.tile_at if len(cell) == 2 and not self._on_face[cell[1], cell[0]])
+        if not unused or not cells:
+            return []
+        photo_of = np.array(self.photo_of)
+        tile_colors = rgb_to_lab(np.array(self._tile_means))
+        wanted = np.array([self._cell_colors[row, column] for column, row in cells])
+        tiles = np.array([self.tile_at[cell] for cell in cells])
+        error_now = np.linalg.norm(tile_colors[tiles] - wanted, axis=1)
+
+        changed = []
+        for photo in unused:
+            crops = np.flatnonzero(photo_of == photo)
+            errors = np.linalg.norm(tile_colors[crops][:, None] - wanted, axis=2)  # [crop, cell]
+            harm = errors.min(axis=0) - error_now
+            harm[uses[photo_of[tiles]] < 2] = np.inf
+            best = int(harm.argmin())
+            if harm[best] == np.inf:
+                break  # more photos than cells
+            uses[photo_of[tiles[best]]] -= 1
+            uses[photo] += 1
+            tiles[best] = self.tile_at[cells[best]] = int(crops[errors[:, best].argmin()])
+            changed.append(cells[best])
+        print(f"[photos] {len(changed)} photos that matched no cell best were added where they change the colors least")
+        return changed
+
+    def draw_again(self, region_image, position):
+        """The tile that is now at this position."""
+        return self._draw(self.tile_at[position], region_image)
 
     def draw_large_photos(self, output):
         width, height = self.tiles[0].size

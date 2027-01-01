@@ -166,9 +166,10 @@ def test_defaults_and_old_look(folder):
     assert MosaicConfig.tiles_across == "auto"  # 100 here, because this target has no faces
     assert np.array_equal(with_flags(""), new)
 
-    old = with_options(crops=1, use_faces=False, tiles_across=None, fill_order="rows", color_shift=0.3, overlay=0)
+    old = with_options(crops=1, use_faces=False, tiles_across=None, fill_order="rows", color_shift=0.3, overlay=0,
+                       every_photo=False)
     assert old.shape == (64, 320, 3)
-    old_look = "--crops 1 --no-faces --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0"
+    old_look = "--crops 1 --no-faces --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0 --no-every-photo"
     assert np.array_equal(with_flags(old_look), old)
 
     # Color mode is still flat blocks of --tile-width pixels, without an overlay.

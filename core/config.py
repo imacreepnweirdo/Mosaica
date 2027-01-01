@@ -34,6 +34,7 @@ class MosaicConfig:
     codebook_dir: Optional[str] = None
     crops: int = 7  # the most tiles to cut from one photo; 1 = use each photo whole
     photo_list: Optional[str] = None  # JSON file with the photos in order; starred ones are drawn large
+    every_photo: bool = True  # use each photo at least once, even if it never fits best
     use_faces: bool = True  # find the faces: no tile cuts through one, and "auto" can choose the grid
     matcher: str = "color"  # "color", "embedding", or "hybrid" — which matching approach to use
     # hybrid matcher only, see matching/hybrid_matcher.py
@@ -131,7 +132,8 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
 
         avoidance, lookahead_k = build_avoidance(
             config.avoid_repeat_within, config.avoid_radius, config.variety, config.seed,
-            codebook.photo_of, any_order=config.fill_order == "random" or bool(starred and config.avoid_radius), small_tiles=bool(config.small_tile_areas))
+            codebook.photo_of, any_order=config.fill_order == "random" or bool(starred and config.avoid_radius),
+            small_tiles=bool(config.small_tile_areas))
 
         if config.matcher == "color":
             from mosaica.matching.color_matcher import build_color_matcher
@@ -160,6 +162,6 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         )
 
         return PhotoTileRenderer(matcher, drawn_tiles, config.color_shift, codebook.photo_of, codebook.photos,
-                                 starred)
+                                 starred, order.photos if config.every_photo else None)
 
     raise ValueError(f"Unknown mode: {config.mode!r} (expected 'color' or 'photo')")

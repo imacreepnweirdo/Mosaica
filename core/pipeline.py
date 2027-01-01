@@ -106,7 +106,7 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
     for cell in cells:
         if cell.part is not None:
             on_face[cell.gy, cell.gx] = True
-    covered_cells = renderer.place_large_photos(grid.cell_colors(target, tile_width, tile_height), on_face)
+    covered_cells = renderer.plan_layout(grid.cell_colors(target, tile_width, tile_height), on_face)
     cells = [cell for cell in cells if (cell.gx, cell.gy) not in covered_cells]
 
     if fill_order == "random":
@@ -123,6 +123,11 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
         _run_batched(target, output, renderer, cells, batch_size, output_tile_size, progress)
     else:
         _run_per_cell(target, output, renderer, cells, output_tile_size, progress)
+
+    changed = set(renderer.add_unused_photos())
+    for cell in cells:
+        if cell.position in changed:
+            paste_tile(output, renderer.draw_again(grid.crop_cell(target, cell), cell.position), cell, output_tile_size)
 
     # Cells left over at the right and bottom edges are not in the mosaic, so
     # the overlay must leave out the same part of the photo.
