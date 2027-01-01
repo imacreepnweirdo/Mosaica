@@ -264,10 +264,10 @@ def test_crash(folder):
     for i in range(8):
         ask("POST", path + "/photos", photo_bytes(i))
     ask("POST", path + "/make/print", json.dumps({**SMALL, "tiles_across": 120}).encode(), **{"Content-Type": "application/json"})
-    while json.loads(ask("GET", path))["making"]["state"] != "running":
-        time.sleep(0.1)
-    time.sleep(2)
-    server.kill()
+    while (state := json.loads(ask("GET", path))["making"]["state"]) == "waiting":
+        time.sleep(0.01)
+    assert state == "running", state
+    server.kill()  # at once: a fast computer needs little time for the whole print
     server.wait()
     time.sleep(1)
     job_folder = os.path.join(jobs_folder, os.listdir(jobs_folder)[0])
