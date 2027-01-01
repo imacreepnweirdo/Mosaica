@@ -5,7 +5,7 @@ future GUI/notebook usage) from needing to know how each mode is wired up.
 """
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Union
 
 from mosaica.matching.hybrid_matcher import DEFAULT_VARIANCE_FLOOR, DEFAULT_VARIANCE_PERCENTILE
 
@@ -18,14 +18,15 @@ class MosaicConfig:
     tile_width: int = 16  # size of one cell in the target
     tile_height: int = 16
     enlargement: int = 1
-    tiles_across: Optional[int] = 100  # None = one tile per tile_width pixels of the target
+    # A number, "auto" = from the faces in the target, or None = one tile per tile_width pixels of the target
+    tiles_across: Union[int, str, None] = 100
     overlay: float = 0.2  # 0 to 0.3: how much of the target to blend over the finished mosaic
     output_tile_width: Optional[int] = None  # how big each cell is drawn; None = same as the cell
 
     # photo mode only
     codebook_dir: Optional[str] = None
     crops: int = 7  # the most tiles to cut from one photo; 1 = use each photo whole
-    use_faces: bool = True  # find the faces in the photos, so that no tile cuts through one
+    use_faces: bool = True  # find the faces: no tile cuts through one, and "auto" can choose the grid
     matcher: str = "color"  # "color", "embedding", or "hybrid" — which matching approach to use
     # hybrid matcher only, see matching/hybrid_matcher.py
     variance_threshold: Optional[float] = None  # None = set automatically from the two below

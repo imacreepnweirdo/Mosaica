@@ -17,6 +17,7 @@ from PIL import Image
 from mosaica.core import grid
 from mosaica.core.overlay import add_overlay
 from mosaica.core.photo import open_photo, photo_size
+from mosaica.faces.grid_plan import plan_grid
 
 DEFAULT_BATCH_SIZE = 128
 DEFAULT_MAX_OUTPUT_PIXELS = 100_000_000  # 100 megapixels needs about 300 MB of memory
@@ -48,16 +49,18 @@ def plan_output_size(target_path, tile_width, tile_height, enlargement=1, output
     return width, height
 
 
-def run_config(config, renderer, **options):
+def run_config(config, renderer, plan=None, **options):
     """
     run_mosaic() with everything a MosaicConfig says, so that no option can be
     forgotten in one of the places that make mosaics.
 
+    plan: from plan_grid(config), if it was already made.
     options: what is not about the look: batch_size, max_output_pixels, progress.
     """
+    plan = plan or plan_grid(config)
     return run_mosaic(config.target_path, config.output_path, renderer, config.tile_width, config.tile_height,
                       config.enlargement, output_tile_size=config.output_tile_size,
-                      tiles_across=config.tiles_across, overlay=config.overlay,
+                      tiles_across=plan.tiles_across, overlay=config.overlay,
                       fill_order=config.fill_order, seed=config.seed, **options)
 
 

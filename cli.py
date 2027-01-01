@@ -13,6 +13,7 @@ from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.overlay import MAX_OVERLAY
 from mosaica.core.photo import PhotoError
 from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, DEFAULT_MAX_OUTPUT_PIXELS, plan_output_size, run_config
+from mosaica.faces.grid_plan import plan_grid
 
 
 def print_photo_use(counts):
@@ -24,6 +25,10 @@ def print_photo_use(counts):
         print(f"  {name}: {count} times ({100 * count / cells:.0f}% of the picture)")
     if unused:
         print(f"  never used: {', '.join(unused)}")
+
+
+def number_or_auto(text):
+    return text if text == "auto" else int(text)
 
 
 def main(arguments=None):
@@ -44,8 +49,9 @@ def main(arguments=None):
                          help="with --tiles-across 0: enlarge the target first, for more tiles")
 
     # No default here, because it depends on the mode: see below.
-    parser.add_argument("--tiles-across", type=int,
-                         help="make the mosaic this many tiles wide, whatever the size of the target. 0: one tile "
+    parser.add_argument("--tiles-across", type=number_or_auto,
+                         help="make the mosaic this many tiles wide, whatever the size of the target. auto: "
+                              "choose from the faces in the target, so that they can be recognised. 0: one tile "
                               f"for every --tile-width pixels instead. Default: {MosaicConfig.tiles_across} in photo "
                               "mode, 0 in color mode.")
     parser.add_argument("--overlay", type=float,
@@ -59,7 +65,8 @@ def main(arguments=None):
                          help="photo mode: the most tiles to cut from one photo. 1 uses each photo whole; 7 adds "
                               "up to 6 closer crops. All crops count as the same photo for repeats.")
     parser.add_argument("--no-faces", action="store_true",
-                         help="do not look for faces in the photos; tiles can then cut through them")
+                         help="do not look for faces in the photos; tiles can then cut through them, and "
+                              "--tiles-across auto cannot use them")
     parser.add_argument("--matcher", choices=["color", "embedding", "hybrid"], default="color",
                          help="color: fast, mean-RGB. embedding: slower, CNN-based, texture-aware. "
                               "hybrid: routes each cell to color or embedding based on how textured it is.")
@@ -109,8 +116,8 @@ def main(arguments=None):
     if args.overlay is None:
         args.overlay = MosaicConfig.overlay if is_photo else 0
 
-    if args.tiles_across < 0:
-        parser.error("--tiles-across must be at least 1, or 0 for one tile per --tile-width pixels")
+    if args.tiles_across != "auto" and args.tiles_across < 0:
+        parser.error("--tiles-across must be auto, at least 1, or 0 for one tile per --tile-width pixels")
     if args.tiles_across and args.enlargement != 1:
         parser.error("--enlargement only works with --tiles-across 0")
     if not 0 <= args.overlay <= MAX_OVERLAY:
@@ -148,11 +155,12 @@ def main(arguments=None):
 
     max_output_pixels = args.max_output_megapixels * 1e6
     try:
+        plan = plan_grid(config)
         # Check the size first: preparing the codebook can be slow.
         plan_output_size(config.target_path, config.tile_width, config.tile_height, config.enlargement,
-                         config.output_tile_size, max_output_pixels, config.tiles_across)
+                         config.output_tile_size, max_output_pixels, plan.tiles_across)
         renderer = build_renderer(config)
-        run_config(config, renderer, batch_size=args.batch_size, max_output_pixels=max_output_pixels)
+        run_config(config, renderer, plan, batch_size=args.batch_size, max_output_pixels=max_output_pixels)
     except PhotoError as error:  # tile photos with problems are skipped, so this is always the target
         parser.error(f"the target photo {config.target_path} cannot be used: {error}")
     except ValueError as error:

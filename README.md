@@ -72,7 +72,8 @@ mosaica/
   matching/   base.py (interfaces + NearestNeighborMatcher), color_matcher.py, embedding_matcher.py,
               hybrid_matcher.py, strategies.py
   rendering/  base.py, color_block.py, photo_tile.py
-  faces/      detector.py (finds faces), fetch_model.py (downloads the model once)
+  faces/      detector.py (finds faces), grid_plan.py (chooses the grid from them),
+              fetch_model.py (downloads the model once)
   models/     pretrained_embedding.py (ResNet-18 feature extractor)
   analysis/   targets.py, feature_store.py, metrics.py, evaluate.py, run_baseline.py, embedding_speed.py,
               family_targets.py (test targets and customer set for the gift product), face_boxes.json,
@@ -82,7 +83,8 @@ mosaica/
   examples/   inspect_embedding.py, fetch_codebook_images.py
   cli.py      argparse entry point
   tests/      test_smoke.py, test_batching.py, test_options.py, test_crops.py, test_metrics.py,
-              test_web.py, test_photos.py, test_faces.py, test_fetch.py, test_family_targets.py
+              test_web.py, test_photos.py, test_faces.py, test_grid_plan.py, test_fetch.py,
+              test_family_targets.py
 ```
 
 ## Status
@@ -161,6 +163,13 @@ The defaults are meant for a gift made from a few dozen family photos. They were
 - **100 tiles across**, whatever the photo's size. A face needs to be about 15 tiles wide to be recognisable, so small faces in groups need a finer grid or a closer photo.
 - **Random fill order** removes the stripes of repeated tiles in plain areas.
 - **Color shift 0.45 and overlay 0.2** make faces clearer. The cost is that every tile is tinted.
+
+With `--tiles-across auto` the smallest important face becomes about 16 tiles wide, but never with fewer than 60 or more than 120 tiles across. Tiny faces in the background are ignored, and without any face it is 100. The choice, the reason and the size of a tile in print are shown:
+
+```
+[grid] 79 tiles across: the smallest important face is 20% of the picture's width, which makes it 16 tiles wide
+[grid] one tile is 5.3 mm wide on an A3 print and 5.1 mm on a print 16 inches wide
+```
 
 Measurements and tradeoffs: [docs/family_results.md](docs/family_results.md). For the looks from before, see [Usage](#usage).
 
@@ -272,10 +281,10 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 | `--tile-width`, `--tile-height` | 16 | size of one cell in pixels; with `--tiles-across 0` this decides how many tiles there are |
 | `--output-tile-width` | cell size | draw each cell this wide, with detail from the original photos |
 | `--max-output-megapixels` | 100 | stop if the output would be larger than this |
-| `--tiles-across` | 100 | make the mosaic this many tiles wide, whatever the size of the target; 0 makes one tile for every `--tile-width` pixels |
+| `--tiles-across` | 100 | make the mosaic this many tiles wide, whatever the size of the target; `auto` chooses from the faces in it (see [Family photos](#family-photos)); 0 makes one tile for every `--tile-width` pixels |
 | `--enlargement` | 1 | with `--tiles-across 0`: enlarge the target first, for more tiles |
 | `--crops` | 7 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |
-| `--no-faces` | off | do not look for faces in the photos, so tiles can cut through them |
+| `--no-faces` | off | do not look for faces, so tiles can cut through them, and `--tiles-across auto` cannot use them |
 | `--matcher` | color | `color`, `embedding` or `hybrid` |
 | `--color-space` | lab | compare average colors in `lab` or `rgb` |
 | `--avoid-radius` | 2 | no repeats within this many cells; 0 uses `--avoid-repeat-within` and needs `--fill-order rows` |
@@ -370,6 +379,7 @@ python -m mosaica.tests.test_metrics    # quality scores on cases with known ans
 python -m mosaica.tests.test_web        # web demo
 python -m mosaica.tests.test_photos     # rotation, color profiles, HEIC, bad files, old caches
 python -m mosaica.tests.test_faces      # face detection, on drawn faces
+python -m mosaica.tests.test_grid_plan  # the number of tiles, chosen from the faces
 python -m mosaica.tests.test_fetch      # the Pexels downloader, without using the internet
 python -m mosaica.tests.test_family_targets   # fixed photo lists, face boxes, compared settings
 ```
