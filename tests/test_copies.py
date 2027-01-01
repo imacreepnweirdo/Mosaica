@@ -57,6 +57,16 @@ def test_loader_keeps_the_largest(folder):
     print("test_loader_keeps_the_largest: OK")
 
 
+def test_plain_photos():
+    """Two skies with a slightly different blue are two photos."""
+    def sky(blue):
+        ramp = Image.linear_gradient("L").resize((600, 400)).point(lambda value: 120 + value // 4)
+        return Image.merge("RGB", (ramp, ramp, Image.new("L", ramp.size, blue)))
+
+    assert same(sky(220), whatsapp_copy(sky(220))) and not same(sky(220), sky(190))
+    print("test_plain_photos: OK")
+
+
 def test_same_family_sets():
     """Different shots of the same people stay separate, and a copy of each is recognised."""
     for title, numbers in FAMILY_SETS.items():
@@ -79,5 +89,6 @@ def test_same_family_sets():
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         test_loader_keeps_the_largest(folder)
+    test_plain_photos()
     test_same_family_sets()
     print("\nAll copy tests passed.")
