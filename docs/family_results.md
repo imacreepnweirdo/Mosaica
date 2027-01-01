@@ -38,6 +38,30 @@ So a face needs about **15 tiles** with overlay 0.2 and about **18** without. Th
 
 Faces in the two big groups are 8 to 11% of the picture's width. They need 170 to 190 tiles across, or a photo cropped closer to the people.
 
+## Finding faces
+
+YuNet (`faces/detector.py`) against the faces marked by hand, from `python -m mosaica.analysis.face_check`:
+
+| target | marked by hand | found | missed | false | found width / marked width |
+|---|---|---|---|---|---|
+| old_man | 1 | 1 | - | - | 1.09 |
+| woman_blue | 1 | 1 | - | - | 1.01 |
+| baby | 1 | 1 | - | - | 1.04 |
+| wedding_couple | 2 | 2 | - | - | 1.03 |
+| couple_garlands | 2 | 2 | - | - | 0.96 |
+| family_of_three | 3 | 3 | - | - | 0.96 |
+| family_bench | 4 | 4 | - | - | 0.96 |
+| graduation_group | 6 | 6 | - | - | 1.00 |
+
+YuNet's own boxes leave out the ears: they were 15% narrower than the marked ones. The detector makes them wider, so that "15 tiles" means the same everywhere.
+
+Checked by eye, by Claude, on the other photos:
+
+- **The customer's 50 photos:** 111 of 112 faces found. Missed: a woman seen from the side, kissing someone. False: one pair of hands.
+- **84 harder photos** (low light, side views, babies, many skin tones): about 183 of 196 faces found. Missed: faces lying on their side, half hidden, or seen from the side in the dark. False: a doll, and one man found twice.
+- Dark and light skin made no visible difference, and candlelight was no problem.
+- The limit of 0.7 for how sure YuNet must be comes from looking at doubtful cases: below it, about half were hands, flowers or hair.
+
 ## All settings
 
 | setting | wide_near | wide_far | wide_structure | face_structure | tile_change | repeat_above | repeat_near | repeat_pattern | photos_used | top_photo |

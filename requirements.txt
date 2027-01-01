@@ -3,6 +3,10 @@ pillow-heif  # HEIC photos from iPhones
 numpy
 scipy
 
+# Only for face detection (mosaica.faces). Everything else works without it.
+# The model in faces/fetch_model.py is made for OpenCV 5.
+opencv-python-headless>=5
+
 # Only for examples/fetch_codebook_images.py
 python-dotenv
 requests

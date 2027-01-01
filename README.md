@@ -72,15 +72,17 @@ mosaica/
   matching/   base.py (interfaces + NearestNeighborMatcher), color_matcher.py, embedding_matcher.py,
               hybrid_matcher.py, strategies.py
   rendering/  base.py, color_block.py, photo_tile.py
+  faces/      detector.py (finds faces), fetch_model.py (downloads the model once)
   models/     pretrained_embedding.py (ResNet-18 feature extractor)
   analysis/   targets.py, feature_store.py, metrics.py, evaluate.py, run_baseline.py, embedding_speed.py,
               family_targets.py (test targets and customer set for the gift product), face_boxes.json,
-              family_eval.py (scores for those targets), family_pictures.py (comparison pictures)
+              family_eval.py (scores for those targets), family_pictures.py (comparison pictures),
+              face_check.py (detected faces against hand-marked ones)
   web/        app.py, templates/index.html (local demo)
   examples/   inspect_embedding.py, fetch_codebook_images.py
   cli.py      argparse entry point
   tests/      test_smoke.py, test_batching.py, test_options.py, test_crops.py, test_metrics.py,
-              test_web.py, test_photos.py, test_fetch.py, test_family_targets.py
+              test_web.py, test_photos.py, test_faces.py, test_fetch.py, test_family_targets.py
 ```
 
 ## Status
@@ -312,6 +314,16 @@ Damaged files, photos with a side under 100 pixels and exact copies are skipped,
 
 Only byte-for-byte copies count as copies. The same picture saved again by another app is not noticed.
 
+### Face detection
+
+Download the model once. It is 230 KB, comes from OpenCV's own collection, the [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), and its checksum is checked:
+
+```bash
+python -m mosaica.faces.fetch_model
+```
+
+It finds faces from about 1% of the picture's width, in about 0.2 seconds per photo on a laptop, and the answers are cached. It can miss faces that lie on their side, are half hidden, or are seen from the side in the dark. Without the model or OpenCV, a message says what is missing and everything else works as before.
+
 ### Web demo
 
 ```bash
@@ -356,11 +368,12 @@ python -m mosaica.tests.test_crops      # several tiles from one photo, random f
 python -m mosaica.tests.test_metrics    # quality scores on cases with known answers
 python -m mosaica.tests.test_web        # web demo
 python -m mosaica.tests.test_photos     # rotation, color profiles, HEIC, bad files, old caches
+python -m mosaica.tests.test_faces      # face detection, on drawn faces
 python -m mosaica.tests.test_fetch      # the Pexels downloader, without using the internet
 python -m mosaica.tests.test_family_targets   # fixed photo lists, face boxes, compared settings
 ```
 
-No pytest needed. Only `test_smoke` uses the CNN weights. It skips those tests if the weights cannot be downloaded, so check that its output does not say `SKIPPED`.
+No pytest needed. Only `test_smoke` uses the CNN weights, and only `test_faces` the face model. They skip those tests if the files are missing, so check that the output does not say `SKIPPED`.
 
 ## Requirements
 
@@ -369,6 +382,7 @@ pillow
 pillow-heif
 numpy
 scipy
+opencv-python-headless
 python-dotenv
 requests
 torch
@@ -377,5 +391,6 @@ flask
 ```
 
 - `torch` and `torchvision` are only needed for the `embedding` and `hybrid` matchers. Color mode, and photo mode with `--matcher color`, work without them.
+- `opencv-python-headless` (version 5 or newer) is only needed for face detection.
 - `python-dotenv` and `requests` are only needed by `examples/fetch_codebook_images.py`.
 - `flask` is only needed by the web demo.

@@ -7,3 +7,5 @@ cache/
 examples/photos/
 results/
 examples/test_photos/
+# The face detection model, see faces/fetch_model.py
+faces/*.onnx
