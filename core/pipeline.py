@@ -13,6 +13,7 @@ the simple per-cell path automatically; nothing about them needs to change.
 
 from PIL import Image
 from mosaica.core import grid
+from mosaica.core.photo import open_photo, photo_size
 
 DEFAULT_BATCH_SIZE = 128
 DEFAULT_MAX_OUTPUT_PIXELS = 100_000_000  # 100 megapixels needs about 300 MB of memory
@@ -28,9 +29,9 @@ def plan_output_size(target_path, tile_width, tile_height, enlargement=1, output
     Work out the finished picture's (width, height) without making it.
     Raises OutputTooLargeError if that is more than max_output_pixels.
     """
-    with Image.open(target_path) as target:  # reads only the file header, so this is fast
-        columns, rows = grid.grid_dimensions(
-            target.width * enlargement, target.height * enlargement, tile_width, tile_height)
+    target_width, target_height = photo_size(target_path)
+    columns, rows = grid.grid_dimensions(
+        target_width * enlargement, target_height * enlargement, tile_width, tile_height)
     if columns == 0 or rows == 0:
         raise ValueError("the target is smaller than one cell; use a smaller cell size or --enlargement")
 
@@ -58,7 +59,7 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
         target_path, tile_width, tile_height, enlargement, output_tile_size, max_output_pixels)
     output_tile_size = output_tile_size or (tile_width, tile_height)
 
-    target = Image.open(target_path).convert("RGB")
+    target = open_photo(target_path)
     if enlargement != 1:
         target = target.resize(
             (target.width * enlargement, target.height * enlargement), Image.LANCZOS

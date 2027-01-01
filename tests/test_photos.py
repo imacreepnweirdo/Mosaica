@@ -1,0 +1,134 @@
+"""
+Check that photos open correctly, whatever a phone did to them. No CNN weights needed.
+
+    python -m mosaica.tests.test_photos
+"""
+
+import hashlib
+import os
+import tempfile
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image
+
+from mosaica.codebook import cache, loader, scanner
+from mosaica.core.config import MosaicConfig, build_renderer
+from mosaica.core.photo import PhotoError, open_photo, photo_size
+from mosaica.core.pipeline import plan_output_size, run_mosaic
+from mosaica.tests.phone_photos import (STORED_AS, difference, display_p3_profile, save_rotated_jpeg, to_display_p3,
+                                        upright_photo)
+
+
+def test_all_orientations(folder):
+    photo = upright_photo()
+    for number in STORED_AS:
+        path = os.path.join(folder, f"note{number}.jpg")
+        save_rotated_jpeg(photo, path, number)
+        assert difference(open_photo(path), photo) < 5, f"orientation note {number}"
+        assert photo_size(path) == photo.size, f"orientation note {number}"
+    print("test_all_orientations: OK")
+
+
+def test_planned_size_matches_result(folder):
+    """The size is planned from the file header, before the photo is turned."""
+    photo = upright_photo()
+    for number in (1, 6):
+        path = os.path.join(folder, f"note{number}.jpg")
+        save_rotated_jpeg(photo, path, number)
+        planned = plan_output_size(path, 16, 16)
+        config = MosaicConfig(mode="color", target_path=path, output_path="unused")
+        made = run_mosaic(path, os.path.join(folder, "out.png"), build_renderer(config), 16, 16)
+        assert planned == made.size == (480, 320)
+    print("test_planned_size_matches_result: OK")
+
+
+def test_color_profile(folder):
+    photo = upright_photo()
+    p3_pixels, profile = to_display_p3(photo)
+    path = os.path.join(folder, "iphone.jpg")
+    p3_pixels.save(path, quality=95, icc_profile=profile)
+
+    ignored = difference(Image.open(path).convert("RGB"), photo)
+    used = difference(open_photo(path), photo)
+    assert used < 3 and used < ignored, (used, ignored)
+
+    # One pure color with a known answer: sRGB red is (234, 51, 35) in Display P3.
+    Image.new("RGB", (64, 64), (234, 51, 35)).save(path, quality=100, icc_profile=profile)
+    assert np.allclose(open_photo(path).getpixel((32, 32)), (255, 0, 0), atol=4)
+
+    # A broken profile must not stop the photo from being used.
+    photo.save(path, quality=95, icc_profile=b"nonsense")
+    assert difference(open_photo(path), photo) < 5
+    assert len(display_p3_profile()) % 4 == 0
+    print("test_color_profile: OK")
+
+
+def test_unreadable_photo(folder):
+    path = os.path.join(folder, "broken.jpg")
+    upright_photo().save(path)
+    with open(path, "rb") as f:
+        whole = f.read()
+    for content, words in [(whole[:len(whole) // 2], "part of the picture is missing"), (b"hello", "damaged, or not")]:
+        with open(path, "wb") as f:
+            f.write(content)
+        try:
+            open_photo(path)
+        except PhotoError as error:
+            assert words in str(error), error
+        else:
+            raise AssertionError("expected PhotoError")
+    print("test_unreadable_photo: OK")
+
+
+def test_old_cache_is_not_used(folder):
+    """Tiles cached before the rotation fix are sideways and must be left alone."""
+    photos, cache_dir = os.path.join(folder, "photos"), os.path.join(folder, "cache")
+    os.makedirs(photos)
+    path = os.path.join(photos, "phone.jpg")
+    save_rotated_jpeg(upright_photo(), path, 6)
+
+    # Exactly the name and contents the old version would have saved.
+    stat = os.stat(path)
+    old_signature = hashlib.sha1(f"phone.jpg:{stat.st_size}:{int(stat.st_mtime)}".encode()).hexdigest()
+    sideways = loader._to_bytes(loader._resize_cover(Image.open(path).convert("RGB"), 48, 32))
+    cache.save(cache_dir, f"codebook_{old_signature}_48x32", [sideways])
+
+    for run in ("new", "cached"):
+        tile = loader.load_codebook(photos, 48, 32, cache_dir)[0]
+        assert difference(tile, upright_photo().resize((48, 32), Image.LANCZOS)) < 5, run
+
+    # The embedding cache is named after the same signature, so it changes too.
+    before = scanner.folder_signature(photos)
+    with patch.object(scanner, "PHOTO_LOADING_VERSION", 999):
+        assert scanner.folder_signature(photos) != before
+    print("test_old_cache_is_not_used: OK")
+
+
+def test_batch_size_with_phone_photos(folder):
+    """Phone photos as tiles and as target: the result must not depend on --batch-size."""
+    photos = os.path.join(folder, "photos")
+    os.makedirs(photos)
+    photo = upright_photo()
+    for number in STORED_AS:
+        tinted = Image.blend(photo, Image.new("RGB", photo.size, (30 * number, 100, 255 - 30 * number)), 0.5)
+        save_rotated_jpeg(tinted, os.path.join(photos, f"{number}.jpg"), number)
+    target = os.path.join(folder, "target.jpg")
+    save_rotated_jpeg(photo, target, 6)
+
+    config = MosaicConfig(mode="photo", target_path=target, output_path=os.path.join(folder, "out.png"),
+                          codebook_dir=photos, cache_dir=os.path.join(folder, "cache"))
+    pictures = [np.asarray(run_mosaic(target, config.output_path, build_renderer(config), 16, 16, batch_size=size))
+                for size in (1, 7, 128)]
+    assert np.array_equal(pictures[0], pictures[1]) and np.array_equal(pictures[0], pictures[2])
+    print("test_batch_size_with_phone_photos: OK")
+
+
+TESTS = [test_all_orientations, test_planned_size_matches_result, test_color_profile, test_unreadable_photo,
+         test_old_cache_is_not_used, test_batch_size_with_phone_photos]
+
+if __name__ == "__main__":
+    for test in TESTS:
+        with tempfile.TemporaryDirectory() as folder:
+            test(folder)
+    print("\nAll photo tests passed.")

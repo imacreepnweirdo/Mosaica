@@ -12,6 +12,8 @@ import shutil
 
 from PIL import Image
 
+from mosaica.core.photo import open_photo
+
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PHOTOS_DIR = os.path.join(PROJECT_DIR, "examples", "photos")
 RESULTS_DIR = os.path.join(PROJECT_DIR, "results")  # git-ignored
@@ -44,7 +46,7 @@ def target_path(name):
     path = os.path.join(folder, f"{name}.png")
     if not os.path.exists(path):
         os.makedirs(folder, exist_ok=True)
-        image = Image.open(os.path.join(PHOTOS_DIR, TARGETS[name])).convert("RGB")
+        image = open_photo(os.path.join(PHOTOS_DIR, TARGETS[name]))
         image.thumbnail((MAX_TARGET_SIDE, MAX_TARGET_SIDE), Image.LANCZOS)
         image.save(path)
     return path

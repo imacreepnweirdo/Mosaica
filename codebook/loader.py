@@ -7,6 +7,7 @@ import io
 from PIL import Image
 
 from mosaica.codebook import scanner, cache
+from mosaica.core.photo import open_photo
 
 
 def _resize_cover(image, width, height):
@@ -60,7 +61,7 @@ def load_codebook(codebook_dir, tile_width, tile_height, cache_dir="cache", use_
     tiles = []
     for path in paths:
         try:
-            image = Image.open(path).convert("RGB")
+            image = open_photo(path)
         except Exception as e:
             print(f"[codebook] skipping {path}: {e}")
             continue

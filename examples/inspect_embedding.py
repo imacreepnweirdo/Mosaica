@@ -23,8 +23,8 @@ Git Bash:
 import argparse
 
 import numpy as np
-from PIL import Image
 
+from mosaica.core.photo import open_photo
 from mosaica.models.pretrained_embedding import PretrainedEmbeddingModel
 
 
@@ -42,8 +42,7 @@ def cosine_similarity(vec1, vec2):
 
 
 def load_embedding(model, path):
-    image = Image.open(path).convert("RGB")
-    return model.embed_image(image)
+    return model.embed_image(open_photo(path))
 
 
 def main():
