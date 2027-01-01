@@ -21,34 +21,46 @@ from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.pipeline import run_config
 from mosaica.faces.detector import Face
 from mosaica.faces.grid_plan import cells_on_faces
-from mosaica.rendering import large_photos
-from mosaica.rendering.large_photos import EDGE, GAP, LEFT_OUT, LINE, SIZE, choose_places
+from mosaica.rendering.large_photos import (
+    GAP, LEFT_OUT, TOO_CLOSE, _places_in_order, choose_places, choose_size_and_places, size_in_cells)
 from mosaica.tests.test_batching import FakeEmbeddingExtractor
 from mosaica.tests.test_crops import colorful_photo, save_photos
 
 TILE = 8
+SIZE = 4  # 10% of 40 tiles across
 
 
 def test_best_places():
     """The dynamic programming finds the same lowest cost as trying every combination."""
     rng = np.random.default_rng(0)
-    edges = [0, 7, 14]
+
+    def total_cost(places, cost_at, row_at):
+        total, before = 0, None
+        for photo, place in enumerate(places):
+            if place is None:
+                total += LEFT_OUT
+                continue
+            total += cost_at[photo, place]
+            here = (place % 9, row_at[photo, place])
+            if before:
+                total += TOO_CLOSE * max(0, 1 - np.hypot(here[0] - before[0], here[1] - before[1]) / 10) ** 2
+            before = here
+        return total
+
     for attempt in range(20):
-        costs = rng.uniform(0, 50, (3, 14, 9))
-        costs[rng.random(costs.shape) < 0.5] = np.inf
+        cost_at = rng.uniform(0, 50, (3, 18))  # 2 lines with 9 columns
+        cost_at[rng.random(cost_at.shape) < 0.5] = np.inf
         if attempt % 2:
-            costs[1] = np.inf  # a photo without any place
-        # The best row in each line, and then every combination of places
-        at = np.concatenate([costs[:, 0:2].min(axis=1), costs[:, 7:9].min(axis=1)], axis=1)
+            cost_at[attempt // 2 % 3] = np.inf  # a photo without any place
+        row_at = rng.integers(0, 2, cost_at.shape) + np.repeat([0, 7], 9)
         lowest = np.inf
         for places in itertools.product([None, *range(18)], repeat=3):
             used = [place for place in places if place is not None]
-            if all(b // 9 > a // 9 or (b // 9 == a // 9 and b - a >= SIZE + GAP) for a, b in zip(used, used[1:])):
-                lowest = min(lowest, sum(LEFT_OUT if p is None else at[i, p] for i, p in enumerate(places)))
-        cost, chosen = large_photos._place_on_lines(costs, edges)
+            if all(b // 9 > a // 9 or (b // 9 == a // 9 and b - a >= 6) for a, b in zip(used, used[1:])):
+                lowest = min(lowest, total_cost(places, cost_at, row_at))
+        cost, chosen = _places_in_order(cost_at, row_at, columns=9, step=6, even_distance=10)
         assert np.isclose(cost, lowest), (attempt, cost, lowest)
-        again = sum(LEFT_OUT if place is None else costs[i, place[1], place[0]] for i, place in enumerate(chosen))
-        assert np.isclose(again, cost), "the places must belong to the cost"
+        assert np.isclose(total_cost(chosen, cost_at, row_at), cost), "the places must belong to the cost"
     print("test_best_places: OK")
 
 
@@ -58,22 +70,47 @@ def test_rules():
     colors = rng.uniform(0, 100, (40, 60, 3))
     blocked = np.zeros((40, 60), dtype=bool)
     blocked[8:25, 20:38] = True
-    for count in (0, 1, 12, 80):
+    for count, size, edge in ((0, 3, 2), (1, 5, 2), (12, 5, 4), (80, 3, 2)):
         pictures = [colorful_photo(seed, (30, 30)) for seed in range(count)]
-        found = choose_places(pictures, colors, blocked)
+        found = choose_places(pictures, colors, blocked, size, edge)
         assert len(found) == count
         places = [place for place in found if place]
         assert len(places) == count or count == 80 and 20 < len(places) < 80, (count, len(places))
         for column, row in places:
-            assert EDGE <= column <= 60 - EDGE - SIZE and EDGE <= row <= 40 - EDGE - SIZE
-            assert not blocked[row:row + SIZE, column:column + SIZE].any()
+            assert edge <= column <= 60 - edge - size and edge <= row <= 40 - edge - size
+            assert not blocked[row:row + size, column:column + size].any()
         for (x1, y1), (x2, y2) in itertools.combinations(places, 2):
-            assert max(abs(x1 - x2), abs(y1 - y2)) >= SIZE + GAP
+            assert max(abs(x1 - x2), abs(y1 - y2)) >= size + GAP
         for (x1, y1), (x2, y2) in zip(places, places[1:]):
-            same_line = x2 >= x1 + SIZE + GAP and abs(y2 - y1) <= LINE - SIZE - GAP
-            assert same_line or y2 >= y1 + SIZE + GAP, "not in reading order"
+            same_line = x2 >= x1 + size + GAP and abs(y2 - y1) <= size
+            assert same_line or y2 >= y1 + size + GAP, "not in reading order"
     assert choose_places(pictures[:2], colors[:6], blocked[:6]) == [None, None], "no room at all"
     print("test_rules: OK")
+
+
+def test_spread():
+    """All photos fit better in one corner, by 20 Lab. They still go everywhere, in order."""
+    colors = np.zeros((60, 90, 3))
+    colors[:, :, 0] = 50
+    colors[40:, 50:, 0] = 30
+    pictures = [Image.new("RGB", (30, 30), (70, 70, 70))] * 9
+    places = np.array(choose_places(pictures, colors, np.zeros((60, 90), dtype=bool), 5))
+    in_part = np.histogram2d(places[:, 1], places[:, 0], bins=2, range=[[0, 60], [0, 90]])[0]
+    assert in_part.min() >= 1 and in_part.max() <= 4, in_part
+    print("test_spread: OK")
+
+
+def test_smaller_before_dropping():
+    colors = np.zeros((30, 40, 3))
+    free = np.zeros((30, 40), dtype=bool)
+    picture = Image.new("RGB", (30, 30))
+    assert size_in_cells(5, 120) == 6 and size_in_cells(5, 100) == 5 and size_in_cells(5, 30) == 3
+    assert choose_size_and_places([picture] * 4, colors, free, 6)[0] == 6
+    size, places = choose_size_and_places([picture] * 20, colors, free, 6)
+    assert 3 <= size < 6 and None not in places, (size, places)
+    size, places = choose_size_and_places([picture] * 60, colors, free, 6)
+    assert size == 3 and 20 <= 60 - places.count(None) < 60
+    print("test_smaller_before_dropping: OK")
 
 
 def test_cells_on_faces():
@@ -117,7 +154,7 @@ def test_whole_mosaics(folder):
         for batch_size in (1, 13, 128):
             config = MosaicConfig("photo", target, os.path.join(folder, "out.png"), tile_width=TILE, tile_height=TILE,
                                   codebook_dir=photos, use_cache=False, use_faces=False, tiles_across=40,
-                                  photo_list=photo_list, target_faces=(face,), **options)
+                                  photo_list=photo_list, large_photo_percent=10, target_faces=(face,), **options)
             with contextlib.redirect_stdout(io.StringIO()):
                 renderer = build_renderer(config, FakeEmbeddingExtractor())
                 made[batch_size] = np.asarray(run_config(config, renderer, batch_size=batch_size))
@@ -168,6 +205,8 @@ def test_command_line(folder, photos, target, photo_list):
 if __name__ == "__main__":
     test_best_places()
     test_rules()
+    test_spread()
+    test_smaller_before_dropping()
     test_cells_on_faces()
     test_centered_on_faces()
     with tempfile.TemporaryDirectory() as folder:

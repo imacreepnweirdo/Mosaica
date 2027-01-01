@@ -71,7 +71,10 @@ def main(arguments=None):
     parser.add_argument("--codebook-dir", default=None, help="Folder of images to use as tiles (photo mode)")
     parser.add_argument("--photo-list", help="photo mode: JSON file with the photos in order, such as "
                          '[{"file": "wedding.jpg", "starred": true}, {"file": "beach.jpg"}]. Starred photos are '
-                         "drawn large, over 3 x 3 cells, in that order.")
+                         "drawn large, in that order.")
+    parser.add_argument("--large-photos", type=float, default=MosaicConfig.large_photo_percent, metavar="PERCENT",
+                        help="with --photo-list: how wide each starred photo is, in percent of the picture's width. "
+                             "Rounded to whole cells, at least 3.")
     parser.add_argument("--numbered-preview", help="with --photo-list: also save a small copy of the mosaic here, "
                          "with numbers on the large photos")
     parser.add_argument("--soft-order", type=float, default=MosaicConfig.soft_order,
@@ -144,6 +147,8 @@ def main(arguments=None):
         parser.error("--split-faces does not work with --no-faces or --tiles-across 0")
     if args.photo_list and not is_photo or args.numbered_preview and not args.photo_list:
         parser.error("--photo-list needs --mode photo, and --numbered-preview needs --photo-list")
+    if not 0 < args.large_photos <= 30:
+        parser.error("--large-photos must be more than 0 and at most 30 percent")
     if not 0 <= args.soft_order <= 1:
         parser.error("--soft-order must be from 0 to 1")
     if not 0 <= args.overlay <= MAX_OVERLAY:
@@ -165,6 +170,7 @@ def main(arguments=None):
         crops=args.crops,
         use_faces=not args.no_faces,
         photo_list=args.photo_list,
+        large_photo_percent=args.large_photos,
         every_photo=args.every_photo,
         soft_order=args.soft_order,
         matcher=args.matcher,
@@ -200,7 +206,7 @@ def main(arguments=None):
         parser.error(str(error))
 
     if args.numbered_preview:
-        numbered_preview(mosaic, renderer.large_photos, config.output_tile_size).save(args.numbered_preview)
+        numbered_preview(mosaic, renderer.large_photos, *renderer.grid_size).save(args.numbered_preview)
         print(f"[large] numbered preview -> {args.numbered_preview}")
     if hasattr(renderer, "photo_counts"):
         print_photo_use(renderer.photo_counts())

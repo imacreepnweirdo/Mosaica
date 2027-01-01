@@ -72,7 +72,7 @@ mosaica/
               copies.py (photos that were saved again), order.py (order and stars of the photos)
   matching/   base.py (interfaces + NearestNeighborMatcher), color_matcher.py, embedding_matcher.py,
               hybrid_matcher.py, strategies.py, soft_order.py (early photos to the left)
-  rendering/  base.py, color_block.py, photo_tile.py, large_photos.py (starred photos over 3 x 3 cells)
+  rendering/  base.py, color_block.py, photo_tile.py, large_photos.py (starred photos)
   faces/      detector.py (finds faces), grid_plan.py (chooses the grid and the small tiles),
               fetch_model.py (downloads the model once)
   models/     pretrained_embedding.py (ResNet-18 feature extractor)
@@ -195,7 +195,7 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
     --output-tile-width 64 --photo-list photos.json --numbered-preview numbers.jpg
 ```
 
-Each starred photo is drawn over 3 x 3 cells from its original file, centered on its faces, with its real colors and no overlay. The large photos go in reading order, in lines from left to right and top to bottom, where their colors fit best. They never cover a face in the target and stay 2 cells away from the edges and 3 from each other. If not all of them fit, the run says which ones stay normal tiles. `--numbered-preview` saves a separate small picture that shows where each one went.
+Each starred photo is drawn from its original file, centered on its faces, with its real colors and no overlay. It is about 5% as wide as the picture (`--large-photos`), rounded to whole cells and at least 3 x 3. The large photos go in reading order, in lines from left to right and top to bottom. They are spread over the picture, and go where their colors fit within that. They never cover a face in the target and stay 2 cells away from the edges and 3 from each other. If not all of them fit, they all become a little smaller. If even 3 x 3 cells is too big, the run says which ones stay normal tiles. `--numbered-preview` saves a separate small picture that shows where each one went.
 
 **Every photo appears at least once**, and a large one counts. Photos that never fit best are added as a whole, not as a close crop, where they change the colors least, but not on a face in the target. If there are more photos than room, the run says so before it starts drawing, leaves out the last ones in the order, and tells how many tiles across would be enough.
 
@@ -317,6 +317,7 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 | `--enlargement` | 1 | with `--tiles-across 0`: enlarge the target first, for more tiles |
 | `--crops` | 7 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |
 | `--photo-list` | none | JSON file with the photos in order; starred ones are drawn large (see [Order and large photos](#order-and-large-photos)) |
+| `--large-photos` | 5 | with `--photo-list`: width of a starred photo in percent of the picture's width |
 | `--numbered-preview` | none | with `--photo-list`: also save a small copy with numbers on the large photos |
 | `--soft-order` | 0 | 0 to 1: how strongly early photos go to the left and late ones to the right; costs quality |
 | `--every-photo`, `--no-every-photo` | on | use every photo at least once, even if its colors never fit best |

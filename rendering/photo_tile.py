@@ -11,7 +11,7 @@ from PIL import Image
 
 from mosaica.core.color import rgb_to_lab
 from mosaica.rendering.base import Renderer
-from mosaica.rendering.large_photos import LargePhoto, choose_places
+from mosaica.rendering.large_photos import EDGE, SMALLEST, LargePhoto, choose_size_and_places
 
 
 def mean_color(image):
@@ -20,7 +20,7 @@ def mean_color(image):
 
 class PhotoTileRenderer(Renderer):
     def __init__(self, matcher, tiles, color_shift=0.0, photo_of=None, photos=None, starred=(),
-                 photo_order=None, soft_order=None):
+                 photo_order=None, soft_order=None, large_size=SMALLEST):
         """
         matcher: a fitted matcher (matcher.fit(tiles) already called)
         tiles: the photos to draw, in the same order the matcher was fit on.
@@ -31,10 +31,11 @@ class PhotoTileRenderer(Renderer):
         photo_of, photos: which photo each tile was cut from, and the photos'
             file names (see Codebook in codebook/loader.py). Default: each
             tile is its own photo.
-        starred: (photo number, picture) of each photo to draw over 3 x 3 cells, in order.
+        starred: (photo number, picture) of each photo to draw large, in order.
         photo_order: photo numbers, first one first. Then every photo is used at least once,
             or the first ones if there are too many. None = unused photos stay unused.
         soft_order: the matcher's SoftOrder, if it has one.
+        large_size: how many cells wide and high a starred photo is, if they all fit.
         """
         self.matcher = matcher
         self.tiles = tiles
@@ -46,27 +47,34 @@ class PhotoTileRenderer(Renderer):
         self.starred = starred
         self.photo_order = photo_order
         self.soft_order = soft_order
+        self.large_size = large_size
         self.large_photos = []  # where they went: a list of LargePhoto, in reading order
 
         self._tile_means = [mean_color(tile) for tile in tiles]
 
-    def plan_layout(self, cell_colors, on_face):
+    def plan_layout(self, cell_colors, on_face, margin=0):
         self._cell_colors, self._on_face = cell_colors, on_face
         if self.soft_order:
             self.soft_order.columns = on_face.shape[1]
-        places = choose_places([picture for _, picture in self.starred], cell_colors, on_face)
-        self.large_photos = [LargePhoto(photo, *place, picture)
+        wanted_size = self.large_size
+        self.large_size, places = choose_size_and_places(
+            [picture for _, picture in self.starred], cell_colors, on_face, wanted_size, EDGE + margin)
+        self.large_photos = [LargePhoto(photo, *place, picture, self.large_size)
                              for (photo, picture), place in zip(self.starred, places) if place]
         for large in self.large_photos:
             for cell in large.cells():
                 self.matcher.avoidance.place(cell, large.photo)  # no small tile of this photo next to it
 
+        if self.large_photos:
+            print(f"[large] starred photos cover {self.large_size} x {self.large_size} cells each"
+                  + (f", smaller than the {wanted_size} x {wanted_size} asked for, because more of them fit that way"
+                     if self.large_size < wanted_size else ""))
         for number, large in enumerate(self.large_photos, start=1):
             print(f"[large] {number}: {self.photos[large.photo]} at column {large.column + 1}, row {large.row + 1}")
         too_many = [self.photos[photo] for (photo, _), place in zip(self.starred, places) if not place]
         if too_many:
             print(f"[large] only {len(self.large_photos)} of the {len(self.starred)} starred photos fit beside the "
-                  f"faces. These stay normal tiles: {', '.join(too_many)}. To fit more, use more --tiles-across.")
+                  f"faces, even at the smallest size. These stay normal tiles: {', '.join(too_many)}. To fit more, use more --tiles-across.")
         covered = {cell for large in self.large_photos for cell in large.cells()}
 
         # Enough room for every photo? Say so now, because drawing takes a while.
@@ -131,9 +139,13 @@ class PhotoTileRenderer(Renderer):
         return self._draw(self.tile_at[position], region_image)
 
     def draw_large_photos(self, output):
-        width, height = self.tiles[0].size
+        rows, columns = self._on_face.shape
         for large in self.large_photos:
-            output.paste(large.picture, (large.column * width, large.row * height))
+            left, top, right, bottom = large.box(output.width / columns, output.height / rows)
+            picture = large.picture
+            if picture.size != (right - left, bottom - top):
+                picture = picture.resize((right - left, bottom - top), Image.LANCZOS)
+            output.paste(picture, (left, top))
 
     def prepare(self, region_images):
         self.matcher.prepare(region_images)
@@ -150,6 +162,12 @@ class PhotoTileRenderer(Renderer):
         if positions is not None:
             self.tile_at.update(zip(positions, indices))
         return [self._draw(idx, region) for idx, region in zip(indices, region_images)]
+
+    @property
+    def grid_size(self):
+        """(columns, rows) of the mosaic that was made."""
+        rows, columns = self._on_face.shape
+        return columns, rows
 
     def tile_grid(self):
         """
