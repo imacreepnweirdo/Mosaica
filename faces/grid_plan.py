@@ -1,19 +1,21 @@
 """
-Decides how many tiles wide a mosaic becomes. --tiles-across auto looks at the
-faces in the target photo.
+Decides how many tiles wide a mosaic becomes, and where the tiles are smaller.
 
 A face can be recognised when it is about 15 tiles wide (measured, see
 docs/family_results.md). So a portrait can have big tiles, where the photos in
-them are easy to see, and a group photo needs small ones.
+them are easy to see, and a group photo needs small ones. --tiles-across auto
+chooses the grid from the faces in the target. Faces that are still too small
+then get 2 x 2 smaller tiles in place of every normal one.
 """
 
-from dataclasses import dataclass, field
-from typing import Optional
+import math
+from dataclasses import replace
 
 from mosaica.core.photo import photo_size
-from mosaica.faces.detector import faces_in_file
+from mosaica.faces.detector import faces_in_file, head
 
-TILES_PER_FACE = 16
+TILES_PER_FACE = 16  # what auto aims for
+ENOUGH_TILES = 15  # faces with fewer get smaller tiles
 FEWEST_ACROSS, MOST_ACROSS = 60, 120
 WITHOUT_FACES = 100
 
@@ -25,14 +27,6 @@ IMPORTANT = 0.4
 # Sizes of a print in mm
 A3_SHORT, A3_LONG = 297, 420
 SIXTEEN_INCHES = 16 * 25.4
-
-
-@dataclass
-class GridPlan:
-    """What plan_grid() decided."""
-
-    tiles_across: Optional[int]  # None = one tile per tile_width pixels of the target
-    messages: list = field(default_factory=list)  # the decision in words, for the customer
 
 
 def important_faces(faces):
@@ -65,23 +59,52 @@ def tile_sizes_in_print(photo_width, photo_height, tiles_across):
     return width_on_a3 / tiles_across, SIXTEEN_INCHES / tiles_across
 
 
+def choose_small_tiles(faces, across):
+    """
+    Returns (areas where the tiles must be smaller, messages about them). The
+    areas are boxes around every important face that is still too small.
+    """
+    small = [face for face in important_faces(faces) if face.width * across < ENOUGH_TILES]
+    if not small:
+        return (), []
+    messages = [f"{len(small)} {'face' if len(small) == 1 else 'faces'} would be less than {ENOUGH_TILES} tiles "
+                "wide, so there the tiles are half as wide"]
+
+    narrowest = min(face.width for face in small)
+    small_tiles = 2 * across * narrowest
+    if small_tiles < ENOUGH_TILES:
+        messages.append(
+            f"even so, the smallest face is only {small_tiles:.0f} of these small tiles wide and will be hard to "
+            f"recognise. Crop the photo closer to the people, to {100 * small_tiles / ENOUGH_TILES:.0f}% of its width "
+            f"or less, or make a larger print with at least {math.ceil(ENOUGH_TILES / 2 / narrowest)} tiles across")
+    return tuple(head(face) for face in small), messages
+
+
 def plan_grid(config):
-    """Turn config.tiles_across into a number, and say why. A number that was asked for always stays."""
+    """
+    Returns the config with tiles_across as a number and small_tile_areas
+    filled in, and a list of messages that explain it to the customer.
+
+    A number of tiles that was asked for always stays.
+    """
     if config.tiles_across is None:
-        return GridPlan(None)
+        return config, []
 
     size = photo_size(config.target_path)  # also gives a clear message if the photo cannot be used
-    if config.tiles_across == "auto":
-        faces = None
-        if config.use_faces:
-            faces = faces_in_file(config.target_path, config.cache_dir if config.use_cache else None)
+    is_auto = config.tiles_across == "auto"
+    split_faces = is_auto if config.split_faces is None else config.split_faces
+
+    faces = None
+    if config.use_faces and (is_auto or split_faces):
+        faces = faces_in_file(config.target_path, config.cache_dir if config.use_cache else None)
+
+    if is_auto:
         across, decision = choose_tiles_across(faces)
     else:
         across, decision = config.tiles_across, f"{config.tiles_across} tiles across, as asked"
+    areas, about_small_faces = choose_small_tiles(faces, across) if split_faces and faces else ((), [])
 
     on_a3, on_wide_print = tile_sizes_in_print(*size, across)
-    messages = [decision, f"one tile is {on_a3:.1f} mm wide on an A3 print and {on_wide_print:.1f} mm on a print "
-                          "16 inches wide"]
-    for message in messages:
-        print(f"[grid] {message}")
-    return GridPlan(across, messages)
+    print_sizes = (f"one tile is {on_a3:.1f} mm wide on an A3 print and {on_wide_print:.1f} mm on a print "
+                   "16 inches wide")
+    return replace(config, tiles_across=across, small_tile_areas=areas), [decision, print_sizes, *about_small_faces]

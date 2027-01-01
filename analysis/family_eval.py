@@ -26,7 +26,9 @@ from mosaica.analysis.targets import CACHE_DIR, RESULTS_DIR
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.overlay import add_overlay
 from mosaica.core.photo import open_photo
-from mosaica.core.pipeline import run_config
+from mosaica.core.grid import Cell
+from mosaica.core.pipeline import paste_tile, run_config
+from mosaica.faces.grid_plan import plan_grid
 
 FAMILY_DIR = os.path.join(RESULTS_DIR, "family")
 SCORES_DIR = os.path.join(FAMILY_DIR, "scores")
@@ -54,12 +56,14 @@ class Setting:
     overlay: float = 0.0
     fill_order: str = "rows"
     faces: bool = False  # crops that do not cut through faces
+    split: bool = False  # small tiles on small faces
 
     def __str__(self):
         across = f"{self.across} across" if self.across else "grid from photo size"
         return (f"crops {self.crops}, {across}, shift {self.shift:g}, overlay {self.overlay:g}"
                 + (", random order" if self.fill_order == "random" else "")
-                + (", face-safe crops" if self.faces else ""))
+                + (", face-safe crops" if self.faces else "")
+                + (", small tiles on faces" if self.split else ""))
 
 
 def all_settings():
@@ -107,9 +111,11 @@ def make_mosaic(name, setting, tile_width=None, tile_at=None):
         mode="photo", target_path=photo_path(FAMILY_TARGETS[name]),
         output_path=os.path.join(FAMILY_DIR, f"last_{name}.png"), tile_width=CELL, tile_height=CELL,
         output_tile_width=tile_width or (DRAWN_WIDTH // setting.across if setting.across else CELL),
-        tiles_across=setting.across, codebook_dir=customer_folder(name), cache_dir=CACHE_DIR,
+        tiles_across=setting.across, split_faces=setting.split, codebook_dir=customer_folder(name),
+        cache_dir=CACHE_DIR,
         crops=setting.crops, use_faces=setting.faces, color_shift=setting.shift, fill_order=setting.fill_order,
         overlay=0)  # evaluate() adds it later, to score the same tiles with several overlays
+    config, _ = plan_grid(config)
     with contextlib.redirect_stdout(io.StringIO()):  # hide the progress messages
         renderer = build_renderer(config)
         if tile_at is not None:
@@ -129,20 +135,19 @@ def score(mosaic, renderer, photo, boxes):
     scores["face_structure"] = float(np.mean(list(faces.values())))
 
     # The same tiles in the same places, untouched. Every second pixel is enough for an average.
-    tiles = np.stack([np.asarray(tile)[::2, ::2] for tile in renderer.tiles])
-    untouched = np.concatenate([np.concatenate(list(tiles[row]), axis=1) for row in renderer.tile_grid()])
-    tile_size = renderer.tiles[0].width
-    drawn = np.asarray(mosaic)
-    drawn = np.concatenate([drawn[y:y + tile_size:2] for y in range(0, mosaic.height, tile_size)])
-    drawn = np.concatenate([drawn[:, x:x + tile_size:2] for x in range(0, mosaic.width, tile_size)], axis=1)
-    scores.update(tile_change(drawn, untouched))
+    untouched = Image.new("RGB", mosaic.size)
+    for (column, row, *part), tile in renderer.tile_at.items():
+        paste_tile(untouched, renderer.tiles[tile], Cell(column, row, 0, 0, 0, 0, *part), renderer.tiles[tile].size)
+    scores.update(tile_change(np.asarray(mosaic)[::2, ::2], np.asarray(untouched)[::2, ::2]))
 
     photos = renderer.photo_grid()
+    if any(len(position) == 3 for position in renderer.tile_at):
+        photos = photos[::2, ::2]  # one number per cell: a cell with four small tiles counts as its first one
     scores.update(repeat_scores(photos))
     scores.update(repeat_pattern(photos))
     counts = [count for _, count in renderer.photo_counts()]
     scores["photos_used"] = sum(count > 0 for count in counts)
-    scores["top_photo"] = 100 * counts[0] / photos.size
+    scores["top_photo"] = 100 * counts[0] / sum(counts)
     return {"scores": scores, "faces": faces}
 
 
@@ -154,11 +159,11 @@ def evaluate(name, settings):
             results = json.load(f)
     photo = open_photo(photo_path(FAMILY_TARGETS[name]))
 
-    chosen = {}  # (crops, across, fill order, faces) -> tiles, to match only once per grid
+    chosen = {}  # (crops, across, fill order, faces, split) -> tiles, to match only once per grid
     for setting in settings:
         if str(setting) in results or setting.overlay != 0:
             continue
-        grid = (setting.crops, setting.across, setting.fill_order, setting.faces)
+        grid = (setting.crops, setting.across, setting.fill_order, setting.faces, setting.split)
         mosaic, renderer = make_mosaic(name, setting, tile_at=chosen.get(grid))
         chosen[grid] = renderer.tile_at
         # Without a fixed grid, leftover pixels at the edges are not in the mosaic.

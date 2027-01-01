@@ -17,7 +17,6 @@ from PIL import Image
 from mosaica.core import grid
 from mosaica.core.overlay import add_overlay
 from mosaica.core.photo import open_photo, photo_size
-from mosaica.faces.grid_plan import plan_grid
 
 DEFAULT_BATCH_SIZE = 128
 DEFAULT_MAX_OUTPUT_PIXELS = 100_000_000  # 100 megapixels needs about 300 MB of memory
@@ -49,25 +48,26 @@ def plan_output_size(target_path, tile_width, tile_height, enlargement=1, output
     return width, height
 
 
-def run_config(config, renderer, plan=None, **options):
+def run_config(config, renderer, **options):
     """
     run_mosaic() with everything a MosaicConfig says, so that no option can be
     forgotten in one of the places that make mosaics.
 
-    plan: from plan_grid(config), if it was already made.
     options: what is not about the look: batch_size, max_output_pixels, progress.
     """
-    plan = plan or plan_grid(config)
+    if config.tiles_across == "auto":
+        raise ValueError("plan_grid() in faces/grid_plan.py must turn \"auto\" into a number first")
     return run_mosaic(config.target_path, config.output_path, renderer, config.tile_width, config.tile_height,
                       config.enlargement, output_tile_size=config.output_tile_size,
-                      tiles_across=plan.tiles_across, overlay=config.overlay,
-                      fill_order=config.fill_order, seed=config.seed, **options)
+                      tiles_across=config.tiles_across, overlay=config.overlay,
+                      fill_order=config.fill_order, seed=config.seed,
+                      small_tile_areas=config.small_tile_areas, **options)
 
 
 def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enlargement=1,
                batch_size=DEFAULT_BATCH_SIZE, output_tile_size=None,
                max_output_pixels=DEFAULT_MAX_OUTPUT_PIXELS, progress=None, tiles_across=None, overlay=0.0,
-               fill_order="rows", seed=0):
+               fill_order="rows", seed=0, small_tile_areas=()):
     """
     tile_width, tile_height: size of one cell in the target.
     output_tile_size: (width, height) each cell is drawn at. Default: the cell size.
@@ -76,6 +76,8 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
     tiles_across: scale the target so the mosaic is this many tiles wide.
     overlay: 0 to 0.3, how much of the target to blend over the finished mosaic.
     fill_order: "rows", or "random" to choose tiles in an order shuffled with `seed`.
+    small_tile_areas: boxes around faces that need 2 x 2 smaller tiles in place of each one, as
+        parts of the target. See split_cells() in grid.py.
     """
     out_width, out_height = plan_output_size(
         target_path, tile_width, tile_height, enlargement, output_tile_size, max_output_pixels, tiles_across)
@@ -93,6 +95,10 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
 
     output = Image.new("RGB", (out_width, out_height))
     cells = list(grid.iter_cells(target.width, target.height, tile_width, tile_height))
+    if small_tile_areas:
+        whole = len(cells)
+        cells = grid.split_cells(cells, small_tile_areas, target.width, target.height)
+        print(f"[pipeline] {(len(cells) - whole) // 3} of the {whole} cells get 2 x 2 smaller tiles")
     if fill_order == "random":
         cells = [cells[i] for i in np.random.default_rng(seed).permutation(len(cells))]
     elif fill_order != "rows":
@@ -123,16 +129,23 @@ def print_progress(done, total):
     print(f"  {done}/{total} cells ({100 * done / total:.0f}%)")
 
 
-def _paste(output, patch, cell, output_tile_size):
-    out_tile_width, out_tile_height = output_tile_size
-    output.paste(patch, (cell.gx * out_tile_width, cell.gy * out_tile_height))
+def paste_tile(output, patch, cell, output_tile_size):
+    """Put a drawn tile in its place. Quarters of a cell get it at half the size."""
+    width, height = output_tile_size
+    left, top = cell.gx * width, cell.gy * height
+    if cell.part is not None:  # a quarter of a cell
+        small_width, small_height = (width + 1) // 2, (height + 1) // 2  # an odd size: one pixel overlaps
+        patch = patch.resize((small_width, small_height), Image.LANCZOS)
+        left += (cell.part % 2) * (width - small_width)
+        top += (cell.part // 2) * (height - small_height)
+    output.paste(patch, (left, top))
 
 
 def _run_per_cell(target, output, renderer, cells, output_tile_size, progress):
     for i, cell in enumerate(cells):
         region = grid.crop_cell(target, cell)
-        patch = renderer.render(region, (cell.gx, cell.gy))
-        _paste(output, patch, cell, output_tile_size)
+        patch = renderer.render(region, cell.position)
+        paste_tile(output, patch, cell, output_tile_size)
 
         if (i + 1) % 1000 == 0 or i + 1 == len(cells):
             progress(i + 1, len(cells))
@@ -142,10 +155,10 @@ def _run_batched(target, output, renderer, cells, batch_size, output_tile_size, 
     for i in range(0, len(cells), batch_size):
         batch_cells = cells[i:i + batch_size]
         regions = [grid.crop_cell(target, cell) for cell in batch_cells]
-        positions = [(cell.gx, cell.gy) for cell in batch_cells]
+        positions = [cell.position for cell in batch_cells]
         patches = renderer.render_batch(regions, positions)
 
         for cell, patch in zip(batch_cells, patches):
-            _paste(output, patch, cell, output_tile_size)
+            paste_tile(output, patch, cell, output_tile_size)
 
         progress(i + len(batch_cells), len(cells))

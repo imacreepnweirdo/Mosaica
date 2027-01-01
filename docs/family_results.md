@@ -87,6 +87,21 @@ Color matching got very slightly worse, at 100 tiles across:
 - Just moving the crops away from faces cost more (8.9), because photos full of faces then gave fewer and more similar tiles. So the missing ones are filled up with the crops, also smaller ones, that bring in the most new color.
 - Choosing **all** crops by new color matched much better (7.0), but those tiles show mostly walls, cloth and grass: 85 tiles with a whole face instead of 196. For a family gift that is the wrong trade.
 
+## Smaller tiles on small faces
+
+The two big groups, where a face is 8 to 11% of the picture's width. With small tiles, the normal grid stays at 120 across, and about 10% of its cells (those over the heads) get 2 x 2 smaller tiles. Overlay 0.2; the last column is the face with the lowest score of the ten.
+
+| | width of the faces in tiles | structure in faces | the weakest face |
+|---|---|---|---|
+| 100 across | 8 to 11 | 0.896 | 0.811 |
+| 120 across | 10 to 13 | 0.926 | 0.895 |
+| 170 across | 14 to 19 | 0.954 | 0.916 |
+| 120 across with small tiles | 19 to 26 small ones | 0.967 | 0.945 |
+
+- By eye, every face is easy to recognise with small tiles, better than with 170 tiles across. At 120 the faces are patchy.
+- **The join:** the small tiles lie in an oval around each head. A box was tried too, but its corners show as fine squares in the background. With the oval the change is hard to see from a normal distance, and visible from close by.
+- **The price:** photos in the small tiles are half as wide, 1.7 mm on a 16-inch-wide print. And there, "no repeats within 2 tiles" means 2 small tiles.
+
 ## All settings
 
 | setting | wide_near | wide_far | wide_structure | face_structure | tile_change | repeat_above | repeat_near | repeat_pattern | photos_used | top_photo |

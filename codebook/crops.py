@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from mosaica.core.color import color_difference
-from mosaica.faces.detector import FACES_VERSION, Face
+from mosaica.faces.detector import FACES_VERSION, head
 
 CROPS_VERSION = 2  # raise this when make_crops() starts cutting in other places; it is part of the cache names
 
@@ -61,12 +61,6 @@ def cut(photo, shape, part, place):
     width, height = crop_size(photo, shape, part)
     left, top = round(place[0] * (photo.width - width)), round(place[1] * (photo.height - height))
     return photo.crop((left, top, left + width, top + height))
-
-
-def head(face):
-    """A bigger box with room for hair, ears and chin, as far as the photo goes."""
-    return Face(max(0, face.left - 0.1 * face.width), max(0, face.top - 0.3 * face.height),
-                min(1, face.right + 0.1 * face.width), min(1, face.bottom + 0.1 * face.height))
 
 
 def faces_in_crops(photo, shape, part, faces):

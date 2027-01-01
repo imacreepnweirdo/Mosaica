@@ -4,19 +4,32 @@ every mosaic mode needs, regardless of what ends up drawn in each cell.
 """
 
 from dataclasses import dataclass
+from typing import Optional
+
 from PIL import Image
 
 
 @dataclass(frozen=True)
 class Cell:
-    """One grid cell's position, in both grid coordinates and pixel bounds."""
+    """
+    One grid cell's position, in both grid coordinates and pixel bounds.
+
+    part: None for a whole cell. Cells on small faces are cut into quarters,
+        numbered 0 and 1 at the top, 2 and 3 at the bottom.
+    """
 
     gx: int
     gy: int
-    left: int
-    top: int
-    right: int
-    bottom: int
+    left: float
+    top: float
+    right: float
+    bottom: float
+    part: Optional[int] = None
+
+    @property
+    def position(self):
+        """How matchers and renderers tell cells apart: (column, row), or (column, row, part) for a quarter."""
+        return (self.gx, self.gy) if self.part is None else (self.gx, self.gy, self.part)
 
     @property
     def width(self):
@@ -66,9 +79,42 @@ def iter_cells(image_width, image_height, cell_width, cell_height):
             yield Cell(gx, gy, left, top, left + cell_width, top + cell_height)
 
 
+def is_in_oval(x, y, box):
+    """Is the point in the oval that just fits in the box?"""
+    across = (x - (box.left + box.right) / 2) / (box.right - box.left)
+    down = (y - (box.top + box.bottom) / 2) / (box.bottom - box.top)
+    return across ** 2 + down ** 2 <= 0.5 ** 2
+
+
+def split_cells(cells, areas, image_width, image_height):
+    """
+    Cut the cells on small faces into quarters.
+
+    areas: boxes around the faces, with left, top, right and bottom as parts of
+        the image. A cell is cut if its middle is in the oval inside a box. An
+        oval follows the head, so the change of tile size is hard to see.
+    """
+
+    result = []
+    for cell in cells:
+        x, y = (cell.left + cell.right) / 2, (cell.top + cell.bottom) / 2
+        if any(is_in_oval(x / image_width, y / image_height, area) for area in areas):
+            for part, (left, top) in enumerate([(cell.left, cell.top), (x, cell.top), (cell.left, y), (x, y)]):
+                result.append(Cell(cell.gx, cell.gy, left, top,
+                                   left + cell.width / 2, top + cell.height / 2, part))
+        else:
+            result.append(cell)
+    return result
+
+
 def crop_cell(image: Image.Image, cell: Cell) -> Image.Image:
     """Crop out the region of `image` that a given Cell covers."""
-    return image.crop((cell.left, cell.top, cell.right, cell.bottom))
+    box = (cell.left, cell.top, cell.right, cell.bottom)
+    if cell.part is None:
+        return image.crop(box)
+    # Matchers want regions of one size, so a quarter is enlarged to a whole
+    # cell. BOX only repeats pixels, so its average color stays the same.
+    return image.resize((round(2 * cell.width), round(2 * cell.height)), Image.BOX, box)
 
 
 def canvas_size(image_width, image_height, cell_width, cell_height):

@@ -54,6 +54,12 @@ class Face(NamedTuple):
         return self.bottom - self.top
 
 
+def head(face):
+    """A bigger box with room for hair, ears and chin, as far as the photo goes."""
+    return Face(max(0, face.left - 0.1 * face.width), max(0, face.top - 0.3 * face.height),
+                min(1, face.right + 0.1 * face.width), min(1, face.bottom + 0.1 * face.height))
+
+
 @functools.lru_cache  # remembers the answer, so the message is shown once and not for every photo
 def can_find_faces():
     """Are OpenCV and the model there? If not, say how to get them."""

@@ -20,6 +20,8 @@ class MosaicConfig:
     enlargement: int = 1
     # A number, "auto" = from the faces in the target, or None = one tile per tile_width pixels of the target
     tiles_across: Union[int, str, None] = 100
+    split_faces: Optional[bool] = None  # smaller tiles on small faces; None = only if tiles_across is "auto"
+    small_tile_areas: tuple = ()  # where those are; filled in by plan_grid() in faces/grid_plan.py
     overlay: float = 0.2  # 0 to 0.3: how much of the target to blend over the finished mosaic
     output_tile_width: Optional[int] = None  # how big each cell is drawn; None = same as the cell
 
@@ -102,7 +104,7 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
 
         avoidance, lookahead_k = build_avoidance(
             config.avoid_repeat_within, config.avoid_radius, config.variety, config.seed,
-            codebook.photo_of, any_order=config.fill_order == "random")
+            codebook.photo_of, any_order=config.fill_order == "random", small_tiles=bool(config.small_tile_areas))
 
         if config.matcher == "color":
             from mosaica.matching.color_matcher import build_color_matcher

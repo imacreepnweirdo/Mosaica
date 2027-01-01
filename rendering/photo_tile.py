@@ -33,7 +33,7 @@ class PhotoTileRenderer(Renderer):
         self.color_shift = color_shift
         self.photo_of = list(range(len(tiles))) if photo_of is None else photo_of
         self.photos = photos or [f"photo {i}" for i in range(len(tiles))]
-        self.tile_at = {}  # (column, row) -> tile number drawn there
+        self.tile_at = {}  # position -> tile number drawn there; see Cell.position in core/grid.py
 
         self._tile_means = [mean_color(tile) for tile in tiles]
 
@@ -54,9 +54,21 @@ class PhotoTileRenderer(Renderer):
         return [self._draw(idx, region) for idx, region in zip(indices, region_images)]
 
     def tile_grid(self):
-        """The tile number in every cell, as a 2-D array."""
+        """
+        The tile number in every cell, as a 2-D array. If some cells are cut
+        into quarters, it has one number for every quarter of a cell.
+        """
         columns, rows = (1 + max(position[i] for position in self.tile_at) for i in (0, 1))
-        return np.array([[self.tile_at[x, y] for x in range(columns)] for y in range(rows)])
+        if all(len(position) == 2 for position in self.tile_at):
+            return np.array([[self.tile_at[x, y] for x in range(columns)] for y in range(rows)])
+
+        grid = np.zeros((2 * rows, 2 * columns), dtype=int)
+        for (x, y, *part), tile in self.tile_at.items():
+            if part:
+                grid[2 * y + part[0] // 2, 2 * x + part[0] % 2] = tile
+            else:
+                grid[2 * y:2 * y + 2, 2 * x:2 * x + 2] = tile
+        return grid
 
     def photo_grid(self):
         """The same, but with photo numbers: all crops of one photo count as that photo."""

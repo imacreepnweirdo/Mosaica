@@ -18,11 +18,11 @@ from mosaica.faces.grid_plan import plan_grid
 
 def print_photo_use(counts):
     """counts: (file name, times used) for every photo, most used first."""
-    cells = sum(count for _, count in counts)
+    tiles = sum(count for _, count in counts)
     unused = [name for name, count in counts if count == 0]
     print(f"[photos] {len(counts) - len(unused)} of {len(counts)} photos used. Most used:")
     for name, count in counts[:3]:
-        print(f"  {name}: {count} times ({100 * count / cells:.0f}% of the picture)")
+        print(f"  {name}: {count} times ({100 * count / tiles:.0f}% of the tiles)")
     if unused:
         print(f"  never used: {', '.join(unused)}")
 
@@ -58,6 +58,10 @@ def main(arguments=None):
                          help=f"0 to {MAX_OVERLAY}: blend this much of the target over the finished mosaic. Makes "
                               f"faces clearer, but tints every tile. Default: {MosaicConfig.overlay} in photo mode, "
                               "0 in color mode.")
+
+    parser.add_argument("--split-faces", action=argparse.BooleanOptionalAction,
+                         help="put 2 x 2 smaller tiles in place of each one on faces that would be less than 15 "
+                              "tiles wide. Default: only with --tiles-across auto.")
 
     # photo mode only
     parser.add_argument("--codebook-dir", default=None, help="Folder of images to use as tiles (photo mode)")
@@ -120,6 +124,8 @@ def main(arguments=None):
         parser.error("--tiles-across must be auto, at least 1, or 0 for one tile per --tile-width pixels")
     if args.tiles_across and args.enlargement != 1:
         parser.error("--enlargement only works with --tiles-across 0")
+    if args.split_faces and (args.no_faces or not args.tiles_across):
+        parser.error("--split-faces does not work with --no-faces or --tiles-across 0")
     if not 0 <= args.overlay <= MAX_OVERLAY:
         parser.error(f"--overlay must be between 0 and {MAX_OVERLAY}")
 
@@ -131,6 +137,7 @@ def main(arguments=None):
         tile_height=args.tile_height,
         enlargement=args.enlargement,
         tiles_across=args.tiles_across or None,
+        split_faces=args.split_faces,
         overlay=args.overlay,
         output_tile_width=args.output_tile_width,
         codebook_dir=args.codebook_dir,
@@ -155,12 +162,14 @@ def main(arguments=None):
 
     max_output_pixels = args.max_output_megapixels * 1e6
     try:
-        plan = plan_grid(config)
+        config, messages = plan_grid(config)
+        for message in messages:
+            print(f"[grid] {message}")
         # Check the size first: preparing the codebook can be slow.
         plan_output_size(config.target_path, config.tile_width, config.tile_height, config.enlargement,
-                         config.output_tile_size, max_output_pixels, plan.tiles_across)
+                         config.output_tile_size, max_output_pixels, config.tiles_across)
         renderer = build_renderer(config)
-        run_config(config, renderer, plan, batch_size=args.batch_size, max_output_pixels=max_output_pixels)
+        run_config(config, renderer, batch_size=args.batch_size, max_output_pixels=max_output_pixels)
     except PhotoError as error:  # tile photos with problems are skipped, so this is always the target
         parser.error(f"the target photo {config.target_path} cannot be used: {error}")
     except ValueError as error:
