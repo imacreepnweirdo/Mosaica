@@ -157,7 +157,7 @@ It needs the 201 photos in `examples/photos/`, which are not in the repository.
 
 The defaults are meant for a gift made from a few dozen family photos. They were chosen on eight portraits, couples and groups, each made from the same customer's 50 photos:
 
-- **7 crops per photo** give the matcher more colors to choose from.
+- **7 crops per photo** give the matcher more colors to choose from. They do not cut through faces, if the [face detection](#face-detection) is installed.
 - **100 tiles across**, whatever the photo's size. A face needs to be about 15 tiles wide to be recognisable, so small faces in groups need a finer grid or a closer photo.
 - **Random fill order** removes the stripes of repeated tiles in plain areas.
 - **Color shift 0.45 and overlay 0.2** make faces clearer. The cost is that every tile is tinted.
@@ -259,11 +259,11 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 
 # the look from before the family photo options: whole photos, a grid from the photo's size, no overlay
 python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ \
-    --crops 1 --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0
+    --crops 1 --no-faces --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0
 
 # the very first look, from before any of these options existed
 python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ \
-    --crops 1 --tiles-across 0 --fill-order rows --color-shift 0 --overlay 0 \
+    --crops 1 --no-faces --tiles-across 0 --fill-order rows --color-shift 0 --overlay 0 \
     --color-space rgb --avoid-radius 0 --variety 0
 ```
 
@@ -275,6 +275,7 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 | `--tiles-across` | 100 | make the mosaic this many tiles wide, whatever the size of the target; 0 makes one tile for every `--tile-width` pixels |
 | `--enlargement` | 1 | with `--tiles-across 0`: enlarge the target first, for more tiles |
 | `--crops` | 7 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |
+| `--no-faces` | off | do not look for faces in the photos, so tiles can cut through them |
 | `--matcher` | color | `color`, `embedding` or `hybrid` |
 | `--color-space` | lab | compare average colors in `lab` or `rgb` |
 | `--avoid-radius` | 2 | no repeats within this many cells; 0 uses `--avoid-repeat-within` and needs `--fill-order rows` |

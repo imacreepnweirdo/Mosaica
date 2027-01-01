@@ -25,6 +25,7 @@ class MosaicConfig:
     # photo mode only
     codebook_dir: Optional[str] = None
     crops: int = 7  # the most tiles to cut from one photo; 1 = use each photo whole
+    use_faces: bool = True  # find the faces in the photos, so that no tile cuts through one
     matcher: str = "color"  # "color", "embedding", or "hybrid" — which matching approach to use
     # hybrid matcher only, see matching/hybrid_matcher.py
     variance_threshold: Optional[float] = None  # None = set automatically from the two below
@@ -65,8 +66,10 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         if not config.codebook_dir:
             raise ValueError("photo mode requires codebook_dir")
 
+        from mosaica.codebook.crops import crops_key
         from mosaica.codebook.loader import load_codebook
         from mosaica.codebook.scanner import folder_signature
+        from mosaica.faces.detector import can_find_faces
         from mosaica.matching.strategies import build_avoidance
         from mosaica.rendering.photo_tile import PhotoTileRenderer
 
@@ -74,13 +77,13 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         # bigger tiles, which are made from the original photos, so they show
         # real detail. Each size has its own entry in the cache.
         cell_size = (config.tile_width, config.tile_height)
-        codebook = load_codebook(config.codebook_dir, *cell_size, config.cache_dir, config.use_cache,
-                                 crops=config.crops)
+        how_to_cut = {"crops": config.crops, "shape": config.tile_width / config.tile_height,
+                      "use_faces": config.use_faces and can_find_faces()}
+        codebook = load_codebook(config.codebook_dir, *cell_size, config.cache_dir, config.use_cache, **how_to_cut)
         drawn_tiles = codebook.tiles
         if config.output_tile_size != cell_size:
-            drawn_tiles = load_codebook(config.codebook_dir, *config.output_tile_size,
-                                        config.cache_dir, config.use_cache, report=False,  # said it above
-                                        crops=config.crops).tiles
+            drawn_tiles = load_codebook(config.codebook_dir, *config.output_tile_size, config.cache_dir,
+                                        config.use_cache, report=False, **how_to_cut).tiles  # reported above
 
         # folder_signature() changes automatically if the codebook folder's
         # contents change, so a stale feature cache never gets reused by
@@ -90,7 +93,7 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         signature = folder_signature(config.codebook_dir)
         embedding_cache_key = (f"embeddings_{signature}_{config.tile_width}x{config.tile_height}"
                                f"_resnet18_{config.embedding_layer}_{config.embedding_input_size}px"
-                               f"_crops{config.crops}")
+                               f"_{crops_key(**how_to_cut)}")
 
         if config.matcher in ("embedding", "hybrid") and embedding_extractor is None:
             from mosaica.matching.embedding_matcher import EmbeddingFeatureExtractor

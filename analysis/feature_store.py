@@ -24,6 +24,7 @@ from PIL import Image
 
 from mosaica.analysis.targets import CACHE_DIR, PHOTOS_DIR, RESULTS_DIR, TARGETS, codebook_without, target_path
 from mosaica.codebook import cache
+from mosaica.codebook.crops import crops_key
 from mosaica.codebook.loader import load_codebook
 from mosaica.codebook.scanner import find_images, folder_signature
 from mosaica.core import grid
@@ -107,7 +108,8 @@ def fill_pipeline_cache():
     names = [os.path.basename(p) for p in find_images(PHOTOS_DIR)]
     for target, file_name in TARGETS.items():
         keep = [i for i, name in enumerate(names) if name != file_name]
-        key = f"embeddings_{folder_signature(codebook_without(target))}_{CELL}x{CELL}_resnet18_layer4_224px_crops1"
+        key = (f"embeddings_{folder_signature(codebook_without(target))}_{CELL}x{CELL}_resnet18_layer4_224px"
+               f"_{crops_key(crops=1, shape=1.0, use_faces=False)}")
         cache.save(CACHE_DIR, key, vectors[keep])
 
 

@@ -17,7 +17,7 @@ python -m mosaica.analysis.family_pictures   # one comparison picture per target
 
 The defaults now are `--crops 7 --tiles-across 100 --fill-order random --color-shift 0.45 --overlay 0.2`. They were `--crops 1 --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0`.
 
-- **7 crops** lower color error (14.9 to 11.2 at 60 across) and need less recoloring. Some close crops show only a wall or half a head.
+- **7 crops** lower color error (14.9 to 11.2 at 60 across) and need less recoloring. Some close crops show only a wall. Half heads are gone since the crops [keep clear of faces](#crops-that-do-not-cut-faces), which was measured later; the tables here are from before.
 - **The grid** matters most for faces. Without `--tiles-across` it depends on the photo's size: 54 to 117 tiles across here. So for the landscape groups, 80 across is coarser than before, and their faces score lower (0.82 to 0.76 and 0.83 to 0.75, without overlay).
 - **Random order** removes the stripes in plain areas. It costs a little color accuracy.
 - **Shift 0.6** scores better than 0.45 (color error 5.2 instead of 6.6), but turns people in the tiles visibly blue or pink where the customer has no photos of that color. From a distance the two look nearly the same.
@@ -61,6 +61,31 @@ Checked by eye, by Claude, on the other photos:
 - **84 harder photos** (low light, side views, babies, many skin tones): about 183 of 196 faces found. Missed: faces lying on their side, half hidden, or seen from the side in the dark. False: a doll, and one man found twice.
 - Dark and light skin made no visible difference, and candlelight was no problem.
 - The limit of 0.7 for how sure YuNet must be comes from looking at doubtful cases: below it, about half were hands, flowers or hair.
+
+## Crops that do not cut faces
+
+A face is now completely in a tile, with its hair, or completely out of it. The first tile of a photo shows all the faces, if they fit.
+
+| | tiles | tiles that cut a face | faces cut in some tile | photos with all faces in one tile | tiles with a whole face |
+|---|---|---|---|---|---|
+| customer's 50 photos, before | 340 | 149 | 90 of 112 | 40 of 43 | 123 |
+| customer's 50 photos, now | 341 | 0 | 0 of 112 | 42 of 43 | 197 |
+| all 245 test photos, before | 1641 | 713 | 434 of 588 | 161 of 202 | 611 |
+| all 245 test photos, now | 1620 | 1 | 1 of 588 | 186 of 202 | 825 |
+
+Only detected faces count, and the one that is still cut fills almost the whole photo. In 16 photos the faces are too far apart for one square tile.
+
+Color matching got very slightly worse, at 100 tiles across:
+
+| | color error near | structure | structure in faces | tile change |
+|---|---|---|---|---|
+| old crops, no overlay | 8.3 | 0.802 | 0.922 | 7.0 |
+| face-safe crops, no overlay | 8.4 | 0.793 | 0.922 | 7.1 |
+| old crops, overlay 0.2 | 6.6 | 0.862 | 0.949 | 10.1 |
+| face-safe crops, overlay 0.2 | 6.7 | 0.854 | 0.949 | 10.2 |
+
+- Just moving the crops away from faces cost more (8.9), because photos full of faces then gave fewer and more similar tiles. So the missing ones are filled up with the crops, also smaller ones, that bring in the most new color.
+- Choosing **all** crops by new color matched much better (7.0), but those tiles show mostly walls, cloth and grass: 85 tiles with a whole face instead of 196. For a family gift that is the wrong trade.
 
 ## All settings
 

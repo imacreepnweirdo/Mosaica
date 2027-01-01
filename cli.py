@@ -58,6 +58,8 @@ def main(arguments=None):
     parser.add_argument("--crops", type=int, default=MosaicConfig.crops, choices=range(1, MAX_CROPS + 1),
                          help="photo mode: the most tiles to cut from one photo. 1 uses each photo whole; 7 adds "
                               "up to 6 closer crops. All crops count as the same photo for repeats.")
+    parser.add_argument("--no-faces", action="store_true",
+                         help="do not look for faces in the photos; tiles can then cut through them")
     parser.add_argument("--matcher", choices=["color", "embedding", "hybrid"], default="color",
                          help="color: fast, mean-RGB. embedding: slower, CNN-based, texture-aware. "
                               "hybrid: routes each cell to color or embedding based on how textured it is.")
@@ -126,6 +128,7 @@ def main(arguments=None):
         output_tile_width=args.output_tile_width,
         codebook_dir=args.codebook_dir,
         crops=args.crops,
+        use_faces=not args.no_faces,
         matcher=args.matcher,
         variance_threshold=args.variance_threshold,
         variance_percentile=args.variance_percentile,

@@ -75,7 +75,8 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
     """embedding_extractor: a stand-in for the CNN, used by the tests."""
     # Loading the tiles now reports unusable photos when the server starts, and
     # leaves them in the cache, so the first mosaic does not have to wait.
-    photo_count = len(load_codebook(codebook_dir, CELL, CELL, cache_dir, crops=MosaicConfig.crops).photos)
+    photo_count = len(load_codebook(codebook_dir, CELL, CELL, cache_dir, crops=MosaicConfig.crops,
+                                    use_faces=MosaicConfig.use_faces).photos)
 
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024

@@ -29,7 +29,7 @@ SCORES_DIR = os.path.join(RESULTS_DIR, "scores")
 CELL = 16
 
 # Options that came later. All settings below were measured without them.
-BEFORE_FAMILY_OPTIONS = {"crops": 1, "tiles_across": None, "overlay": 0.0, "fill_order": "rows"}
+BEFORE_FAMILY_OPTIONS = {"crops": 1, "use_faces": False, "tiles_across": None, "overlay": 0.0, "fill_order": "rows"}
 
 # The original look, written out in full so that changing the defaults in
 # MosaicConfig can never silently change what these names mean.

@@ -161,13 +161,13 @@ def test_defaults_and_old_look(folder):
         config = MosaicConfig(mode="photo", **files, **options)
         return np.asarray(run_config(config, build_renderer(config)))
 
-    new = with_options(crops=7, tiles_across=100, fill_order="random", color_shift=0.45, overlay=0.2)
+    new = with_options(crops=7, use_faces=True, tiles_across=100, fill_order="random", color_shift=0.45, overlay=0.2)
     assert new.shape == (20 * 16, 100 * 16, 3)
     assert np.array_equal(with_flags(""), new)
 
-    old = with_options(crops=1, tiles_across=None, fill_order="rows", color_shift=0.3, overlay=0)
+    old = with_options(crops=1, use_faces=False, tiles_across=None, fill_order="rows", color_shift=0.3, overlay=0)
     assert old.shape == (64, 320, 3)
-    old_look = "--crops 1 --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0"
+    old_look = "--crops 1 --no-faces --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0"
     assert np.array_equal(with_flags(old_look), old)
 
     # Color mode is still flat blocks of --tile-width pixels, without an overlay.
