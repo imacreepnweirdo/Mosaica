@@ -23,14 +23,18 @@ from mosaica.analysis.feature_store import StoredFeatureExtractor
 from mosaica.analysis.metrics import picture_scores, repeat_scores, tile_change
 from mosaica.analysis.targets import CACHE_DIR, RESULTS_DIR, TARGETS, codebook_without, target_path
 from mosaica.core.config import MosaicConfig, build_renderer
-from mosaica.core.pipeline import run_mosaic
+from mosaica.core.pipeline import run_config
 
 SCORES_DIR = os.path.join(RESULTS_DIR, "scores")
 CELL = 16
 
+# Options that came later. All settings below were measured without them.
+BEFORE_FAMILY_OPTIONS = {"crops": 1, "tiles_across": None, "overlay": 0.0, "fill_order": "rows"}
+
 # The original look, written out in full so that changing the defaults in
 # MosaicConfig can never silently change what these names mean.
-OLD = {"color_space": "rgb", "avoid_radius": 0, "avoid_repeat_within": 6, "variety": 0.0, "color_shift": 0.0,
+OLD = {**BEFORE_FAMILY_OPTIONS,
+       "color_space": "rgb", "avoid_radius": 0, "avoid_repeat_within": 6, "variety": 0.0, "color_shift": 0.0,
        "embedding_layer": "layer4", "embedding_input_size": 224}
 
 # name -> the MosaicConfig options to use
@@ -58,8 +62,8 @@ SETTINGS = {
                                      "variety": 0.1, "color_shift": 0.5},
 }
 
-# The best color-only setting so far; everything below changes only the matcher.
-NEW = {"avoid_radius": 2, "color_space": "lab", "variety": 0.1, "color_shift": 0.3}
+# The best color-only setting of this table; everything below changes only the matcher.
+NEW = {**BEFORE_FAMILY_OPTIONS, "avoid_radius": 2, "color_space": "lab", "variety": 0.1, "color_shift": 0.3}
 
 for _matcher in ("embedding", "hybrid"):
     for _size in (224, 64):
@@ -90,8 +94,7 @@ def score_target(setting, name):
 
     with contextlib.redirect_stdout(io.StringIO()):  # hide the progress messages
         renderer = build_renderer(config, embedding_extractor=extractor)
-        output = run_mosaic(config.target_path, config.output_path, renderer, CELL, CELL,
-                            output_tile_size=config.output_tile_size)
+        output = run_config(config, renderer)
 
     # Compare at the target's size, even when the tiles were drawn bigger.
     columns, rows = output.width // config.output_tile_size[0], output.height // config.output_tile_size[1]

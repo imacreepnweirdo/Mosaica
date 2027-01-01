@@ -1,5 +1,6 @@
 """
-Run the real pipeline on the fixed targets and record how long it takes.
+Run the real pipeline, with its current defaults, on the fixed targets and
+record how long it takes.
 
     python -m mosaica.analysis.run_baseline --label before --matchers color hybrid
 
@@ -13,7 +14,7 @@ import time
 
 from mosaica.analysis.targets import CACHE_DIR, RESULTS_DIR, TARGETS, codebook_without, target_path
 from mosaica.core.config import MosaicConfig, build_renderer
-from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, run_mosaic
+from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, run_config
 
 
 def main():
@@ -36,7 +37,7 @@ def main():
             start = time.perf_counter()
             renderer = build_renderer(config)
             fitted = time.perf_counter()
-            image = run_mosaic(config.target_path, output, renderer, 16, 16, batch_size=args.batch_size)
+            image = run_config(config, renderer, batch_size=args.batch_size)
             done = time.perf_counter()
 
             timing = {

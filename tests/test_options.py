@@ -4,21 +4,25 @@ Check the options that change how a mosaic looks. Needs no CNN weights.
     python -m mosaica.tests.test_options
 """
 
+import contextlib
+import io
 import os
 import tempfile
 
 import numpy as np
 from PIL import Image
 
+from mosaica import cli
 from mosaica.analysis.metrics import repeat_scores
 from mosaica.codebook import scanner
 from mosaica.core.config import MosaicConfig, build_renderer
-from mosaica.core.pipeline import OutputTooLargeError, plan_output_size, run_mosaic
+from mosaica.core.pipeline import OutputTooLargeError, plan_output_size, run_config, run_mosaic
 from mosaica.matching.color_matcher import build_color_matcher
 from mosaica.matching.hybrid_matcher import build_hybrid_matcher
 from mosaica.matching.strategies import NeighborhoodAvoidance, TilePicker, build_avoidance
 from mosaica.rendering.photo_tile import PhotoTileRenderer, mean_color
 from mosaica.tests.test_batching import FakeEmbeddingExtractor
+from mosaica.tests.test_crops import save_photos
 
 
 def test_automatic_threshold():
@@ -141,6 +145,46 @@ def test_huge_output_is_refused(folder):
     raise AssertionError("expected OutputTooLargeError")
 
 
+def test_defaults_and_old_look(folder):
+    """Without flags: the look chosen for family photos. With flags: the look from before."""
+    photos = save_photos(os.path.join(folder, "color_blocks"), 30)
+    files = {"target_path": os.path.join(folder, "flat_target.png"), "output_path": os.path.join(folder, "cli.png"),
+             "codebook_dir": photos, "cache_dir": os.path.join(folder, "cache")}
+    Image.linear_gradient("L").resize((320, 64)).convert("RGB").save(files["target_path"])
+
+    def with_flags(flags, mode="photo"):
+        cli.main(["--mode", mode, "--target", files["target_path"], "--output", files["output_path"],
+                  "--codebook-dir", photos, "--cache-dir", files["cache_dir"], *flags.split()])
+        return np.asarray(Image.open(files["output_path"]))
+
+    def with_options(**options):
+        config = MosaicConfig(mode="photo", **files, **options)
+        return np.asarray(run_config(config, build_renderer(config)))
+
+    new = with_options(crops=7, tiles_across=100, fill_order="random", color_shift=0.45, overlay=0.2)
+    assert new.shape == (20 * 16, 100 * 16, 3)
+    assert np.array_equal(with_flags(""), new)
+
+    old = with_options(crops=1, tiles_across=None, fill_order="rows", color_shift=0.3, overlay=0)
+    assert old.shape == (64, 320, 3)
+    old_look = "--crops 1 --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0"
+    assert np.array_equal(with_flags(old_look), old)
+
+    # Color mode is still flat blocks of --tile-width pixels, without an overlay.
+    blocks = with_flags("", mode="color")
+    assert blocks.shape == (64, 320, 3) and (blocks[:16, :16] == blocks[0, 0]).all()
+
+    for flags in ("--enlargement 2", "--avoid-radius 0", "--tiles-across -1", "--overlay 0.5"):
+        try:
+            with contextlib.redirect_stderr(io.StringIO()) as message:
+                with_flags(flags)
+        except SystemExit:
+            assert "error: " in message.getvalue()
+        else:
+            raise AssertionError(f"{flags} should be refused")
+    print("test_defaults_and_old_look: OK")
+
+
 def flat_tiles(count=30):
     rng = np.random.default_rng(0)
     return [Image.new("RGB", (8, 8), tuple(rng.integers(0, 256, 3).tolist())) for _ in range(count)]
@@ -207,4 +251,5 @@ if __name__ == "__main__":
         test_huge_output_is_refused(folder)
         test_tiles_across(folder)
         test_overlay(folder)
+        test_defaults_and_old_look(folder)
     print("\nAll option tests passed.")

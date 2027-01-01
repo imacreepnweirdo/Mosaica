@@ -11,11 +11,11 @@ python -m mosaica.analysis.family_pictures   # one comparison picture per target
 
 | | color error near | structure | structure in faces | tile change | regular repeats |
 |---|---|---|---|---|---|
-| before: the current defaults | 14.3 | 0.629 | 0.859 | 6.2 | 25% |
-| recommended, without overlay | 8.3 | 0.802 | 0.922 | 7.0 | 12% |
-| recommended | 6.6 | 0.862 | 0.949 | 10.1 | 12% |
+| before: the old defaults | 14.3 | 0.629 | 0.859 | 6.2 | 25% |
+| the defaults now, without overlay | 8.3 | 0.802 | 0.922 | 7.0 | 12% |
+| the defaults now | 6.6 | 0.862 | 0.949 | 10.1 | 12% |
 
-Recommended: `--crops 7 --tiles-across 100 --fill-order random --color-shift 0.45 --overlay 0.2`. These are not the defaults.
+The defaults now are `--crops 7 --tiles-across 100 --fill-order random --color-shift 0.45 --overlay 0.2`. They were `--crops 1 --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0`.
 
 - **7 crops** lower color error (14.9 to 11.2 at 60 across) and need less recoloring. Some close crops show only a wall or half a head.
 - **The grid** matters most for faces. Without `--tiles-across` it depends on the photo's size: 54 to 117 tiles across here. So for the landscape groups, 80 across is coarser than before, and their faces score lower (0.82 to 0.76 and 0.83 to 0.75, without overlay).

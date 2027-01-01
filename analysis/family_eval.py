@@ -26,7 +26,7 @@ from mosaica.analysis.targets import CACHE_DIR, RESULTS_DIR
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.overlay import add_overlay
 from mosaica.core.photo import open_photo
-from mosaica.core.pipeline import run_mosaic
+from mosaica.core.pipeline import run_config
 
 FAMILY_DIR = os.path.join(RESULTS_DIR, "family")
 SCORES_DIR = os.path.join(FAMILY_DIR, "scores")
@@ -41,10 +41,11 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "face_boxes.j
 @dataclass(frozen=True)
 class Setting:
     """
-    The options being compared. These are the current defaults, at 60 tiles across.
+    The options being compared. An option that is not given has the value that
+    was the default before these measurements, at 60 tiles across.
 
-    across: None does what the command line does now, one tile for every 16
-        pixels, so the grid depends on how large the photo happens to be.
+    across: None is how the grid was chosen back then, one tile for every 16
+        pixels, so it depends on how large the photo happens to be.
     """
 
     crops: int = 1
@@ -62,7 +63,7 @@ class Setting:
 def all_settings():
     """Every setting to measure. One with an overlay needs its partner without one in the list too."""
     settings = [Setting(across=None)]  # "before"
-    # One change at a time, starting from the current defaults at 60 across
+    # One change at a time, starting from the old defaults at 60 across
     settings += [Setting(), Setting(crops=7), Setting(across=40), Setting(across=80), Setting(across=100),
                 Setting(shift=0.45), Setting(shift=0.6),
                 Setting(overlay=0.1), Setting(overlay=0.2), Setting(overlay=0.3), Setting(fill_order="random")]
@@ -105,14 +106,13 @@ def make_mosaic(name, setting, tile_width=None, tile_at=None):
         output_path=os.path.join(FAMILY_DIR, f"last_{name}.png"), tile_width=CELL, tile_height=CELL,
         output_tile_width=tile_width or (DRAWN_WIDTH // setting.across if setting.across else CELL),
         tiles_across=setting.across, codebook_dir=customer_folder(name), cache_dir=CACHE_DIR,
-        crops=setting.crops, color_shift=setting.shift, fill_order=setting.fill_order)
+        crops=setting.crops, color_shift=setting.shift, fill_order=setting.fill_order,
+        overlay=0)  # evaluate() adds it later, to score the same tiles with several overlays
     with contextlib.redirect_stdout(io.StringIO()):  # hide the progress messages
         renderer = build_renderer(config)
         if tile_at is not None:
             renderer.matcher = Replay(tile_at)
-        mosaic = run_mosaic(config.target_path, config.output_path, renderer, CELL, CELL,
-                            output_tile_size=config.output_tile_size, tiles_across=config.tiles_across,
-                            fill_order=config.fill_order, seed=config.seed)
+        mosaic = run_config(config, renderer)
     return mosaic, renderer
 
 

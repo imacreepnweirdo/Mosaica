@@ -13,12 +13,14 @@ import time
 import numpy as np
 from PIL import Image
 
+from mosaica.core.config import MosaicConfig, build_renderer
+from mosaica.core.pipeline import run_config
 from mosaica.tests.phone_photos import (difference, orientation_note, save_rotated_heic, save_rotated_jpeg,
                                         stored_sideways, upright_photo)
 from mosaica.tests.test_smoke import make_fixtures
 from mosaica.web import app as web
 
-FORM = {"tiles_across": "20", "tile_size": "24", "matcher": "color",
+FORM = {"tiles_across": "20", "tile_size": "24", "matcher": "color", "overlay": "10",
         "color_shift": "30", "variety": "10", "avoid_radius": "2"}
 
 
@@ -61,6 +63,29 @@ def test_makes_a_mosaic(client):
     print("test_makes_a_mosaic: OK")
 
 
+def test_same_as_command_line(client, codebook_dir, folder):
+    """The page starts with the normal defaults, and makes the same mosaic as the command line would."""
+    page = client.get("/").get_data(as_text=True)
+    assert "Tiles come from 20 photos" in page
+    for name, value in [("tiles_across", 100), ("overlay", 20), ("color_shift", 45), ("variety", 10)]:
+        slider = next(line for line in page.splitlines() if f'name="{name}"' in line)
+        assert f'value="{value}"' in slider, slider
+
+    photo = os.path.join(folder, "photo.png")
+    with open(photo, "wb") as f:
+        f.write(photo_bytes())
+    config = MosaicConfig(mode="photo", target_path=photo, output_path=os.path.join(folder, "expected.png"),
+                          codebook_dir=codebook_dir, cache_dir=os.path.join(folder, "cache"),
+                          tiles_across=20, output_tile_width=24, overlay=0.1, color_shift=0.3)
+    expected = run_config(config, build_renderer(config))
+
+    job_id, _ = finished(client, post(client, photo_bytes()))
+    response = client.get(f"/jobs/{job_id}/mosaic")
+    assert np.array_equal(np.asarray(Image.open(io.BytesIO(response.data))), np.asarray(expected))
+    response.close()
+    print("test_same_as_command_line: OK")
+
+
 def test_phone_uploads(client):
     """Sideways JPEG, iPhone HEIC and the two-pictures-in-one JPEG (MPO) some phones save all work."""
     def save_rotated_mpo(photo, path, number):
@@ -88,6 +113,7 @@ def test_refuses_bad_input(client):
     assert post(client, photo, tiles_across="9999").status_code == 400
     assert post(client, photo, tile_size="abc").status_code == 400
     assert post(client, photo, matcher="other").status_code == 400
+    assert post(client, photo, overlay="31").status_code == 400
     assert post(client, photo_bytes((20, 4000)), tiles_across="100").status_code == 400  # far too many cells
     assert post(client, b"x" * (web.MAX_UPLOAD_MB * 1024 * 1024 + 1)).status_code == 413
     print("test_refuses_bad_input: OK")
@@ -106,6 +132,7 @@ if __name__ == "__main__":
         codebook_dir, _ = make_fixtures(tmp_dir)
         client = web.create_app(codebook_dir, cache_dir=os.path.join(tmp_dir, "cache")).test_client()
         test_makes_a_mosaic(client)
+        test_same_as_command_line(client, codebook_dir, tmp_dir)
         test_phone_uploads(client)
         test_refuses_bad_input(client)
         test_refuses_other_sites(client)

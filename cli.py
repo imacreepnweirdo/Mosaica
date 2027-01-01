@@ -12,7 +12,7 @@ from mosaica.codebook.crops import MAX_CROPS
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.overlay import MAX_OVERLAY
 from mosaica.core.photo import PhotoError
-from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, DEFAULT_MAX_OUTPUT_PIXELS, plan_output_size, run_mosaic
+from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, DEFAULT_MAX_OUTPUT_PIXELS, plan_output_size, run_config
 
 
 def print_photo_use(counts):
@@ -26,27 +26,32 @@ def print_photo_use(counts):
         print(f"  never used: {', '.join(unused)}")
 
 
-def main():
+def main(arguments=None):
+    """arguments: a list of flags, used by the tests. Default: what was typed on the command line."""
     parser = argparse.ArgumentParser(description="Generate a mosaic from a target image.")
 
     parser.add_argument("--mode", choices=["color", "photo"], required=True)
     parser.add_argument("--target", required=True, help="Path to the target image")
     parser.add_argument("--output", required=True, help="Where to save the mosaic")
-    parser.add_argument("--tile-width", type=int, default=16, help="width of one cell in the target, in pixels")
-    parser.add_argument("--tile-height", type=int, default=16, help="height of one cell in the target, in pixels")
+    parser.add_argument("--tile-width", type=int, default=16, help="width of one cell in pixels; with --tiles-across 0 this decides how many tiles there are")
+    parser.add_argument("--tile-height", type=int, default=16, help="height of one cell in pixels")
     parser.add_argument("--output-tile-width", type=int, default=None,
                          help="draw each cell this wide, using detail from the original photos, e.g. 64. "
                               "The height follows the cell's shape. Default: same as the cell.")
     parser.add_argument("--max-output-megapixels", type=float, default=DEFAULT_MAX_OUTPUT_PIXELS / 1e6,
                          help="stop if the finished picture would be larger than this")
-    parser.add_argument("--enlargement", type=int, default=1, help="Upscale target before tiling for more detail")
+    parser.add_argument("--enlargement", type=int, default=1,
+                         help="with --tiles-across 0: enlarge the target first, for more tiles")
 
-    parser.add_argument("--tiles-across", type=int, default=MosaicConfig.tiles_across,
-                         help="make the mosaic this many tiles wide, whatever the size of the target. "
-                              "Default: one tile for every --tile-width pixels of the target.")
-    parser.add_argument("--overlay", type=float, default=MosaicConfig.overlay,
+    # No default here, because it depends on the mode: see below.
+    parser.add_argument("--tiles-across", type=int,
+                         help="make the mosaic this many tiles wide, whatever the size of the target. 0: one tile "
+                              f"for every --tile-width pixels instead. Default: {MosaicConfig.tiles_across} in photo "
+                              "mode, 0 in color mode.")
+    parser.add_argument("--overlay", type=float,
                          help=f"0 to {MAX_OVERLAY}: blend this much of the target over the finished mosaic. Makes "
-                              "faces clearer, but tints every tile.")
+                              f"faces clearer, but tints every tile. Default: {MosaicConfig.overlay} in photo mode, "
+                              "0 in color mode.")
 
     # photo mode only
     parser.add_argument("--codebook-dir", default=None, help="Folder of images to use as tiles (photo mode)")
@@ -79,13 +84,13 @@ def main():
                          help="how average colors are compared; lab is closer to human vision")
     parser.add_argument("--avoid-radius", type=int, default=MosaicConfig.avoid_radius,
                          help="ban tiles already placed within this many cells in any direction, including the "
-                              "rows above. 0 switches to --avoid-repeat-within instead.")
+                              "rows above. 0 switches to --avoid-repeat-within instead, and needs --fill-order rows.")
     parser.add_argument("--avoid-repeat-within", type=int, default=MosaicConfig.avoid_repeat_within,
                          help="only used with --avoid-radius 0: ban the last N tiles placed")
     parser.add_argument("--variety", type=float, default=MosaicConfig.variety,
                          help="choose randomly among tiles up to this much worse than the best one "
                               "(0.25 = 25%%); 0 always takes the best")
-    parser.add_argument("--seed", type=int, default=MosaicConfig.seed, help="seed for --variety")
+    parser.add_argument("--seed", type=int, default=MosaicConfig.seed, help="seed for --variety and --fill-order random")
     parser.add_argument("--fill-order", choices=["rows", "random"], default=MosaicConfig.fill_order,
                          help="order in which tiles are chosen. random breaks up rows of repeated tiles in plain areas.")
     parser.add_argument("--color-shift", type=float, default=MosaicConfig.color_shift,
@@ -93,11 +98,19 @@ def main():
     parser.add_argument("--cache-dir", default="cache")
     parser.add_argument("--no-cache", action="store_true")
 
-    args = parser.parse_args()
-    if args.tiles_across is not None and args.tiles_across < 1:
-        parser.error("--tiles-across must be at least 1")
-    if args.tiles_across is not None and args.enlargement != 1:
-        parser.error("use either --tiles-across or --enlargement, not both")
+    args = parser.parse_args(arguments)
+    # These two were chosen for photo mosaics. Color mode stays what it was: flat
+    # blocks of --tile-width pixels.
+    is_photo = args.mode == "photo"
+    if args.tiles_across is None:
+        args.tiles_across = MosaicConfig.tiles_across if is_photo else 0
+    if args.overlay is None:
+        args.overlay = MosaicConfig.overlay if is_photo else 0
+
+    if args.tiles_across < 0:
+        parser.error("--tiles-across must be at least 1, or 0 for one tile per --tile-width pixels")
+    if args.tiles_across and args.enlargement != 1:
+        parser.error("--enlargement only works with --tiles-across 0")
     if not 0 <= args.overlay <= MAX_OVERLAY:
         parser.error(f"--overlay must be between 0 and {MAX_OVERLAY}")
 
@@ -108,7 +121,7 @@ def main():
         tile_width=args.tile_width,
         tile_height=args.tile_height,
         enlargement=args.enlargement,
-        tiles_across=args.tiles_across,
+        tiles_across=args.tiles_across or None,
         overlay=args.overlay,
         output_tile_width=args.output_tile_width,
         codebook_dir=args.codebook_dir,
@@ -136,10 +149,7 @@ def main():
         plan_output_size(config.target_path, config.tile_width, config.tile_height, config.enlargement,
                          config.output_tile_size, max_output_pixels, config.tiles_across)
         renderer = build_renderer(config)
-        run_mosaic(config.target_path, config.output_path, renderer, config.tile_width, config.tile_height,
-                   config.enlargement, batch_size=args.batch_size, output_tile_size=config.output_tile_size,
-                   max_output_pixels=max_output_pixels, tiles_across=config.tiles_across,
-                   overlay=config.overlay, fill_order=config.fill_order, seed=config.seed)
+        run_config(config, renderer, batch_size=args.batch_size, max_output_pixels=max_output_pixels)
     except PhotoError as error:  # tile photos with problems are skipped, so this is always the target
         parser.error(f"the target photo {config.target_path} cannot be used: {error}")
     except ValueError as error:

@@ -18,29 +18,29 @@ class MosaicConfig:
     tile_width: int = 16  # size of one cell in the target
     tile_height: int = 16
     enlargement: int = 1
-    tiles_across: Optional[int] = None  # None = one tile per tile_width pixels of the target
-    overlay: float = 0.0  # 0 to 0.3: how much of the target to blend over the finished mosaic
+    tiles_across: Optional[int] = 100  # None = one tile per tile_width pixels of the target
+    overlay: float = 0.2  # 0 to 0.3: how much of the target to blend over the finished mosaic
     output_tile_width: Optional[int] = None  # how big each cell is drawn; None = same as the cell
 
     # photo mode only
     codebook_dir: Optional[str] = None
-    crops: int = 1  # the most tiles to cut from one photo; 1 = use each photo whole
+    crops: int = 7  # the most tiles to cut from one photo; 1 = use each photo whole
     matcher: str = "color"  # "color", "embedding", or "hybrid" — which matching approach to use
     # hybrid matcher only, see matching/hybrid_matcher.py
     variance_threshold: Optional[float] = None  # None = set automatically from the two below
     variance_percentile: float = DEFAULT_VARIANCE_PERCENTILE
     variance_floor: float = DEFAULT_VARIANCE_FLOOR
-    # These defaults were picked by measuring; see the results table in the
-    # README. For the original look: "rgb", radius 0, variety 0, shift 0.
+    # These defaults were picked by measuring; see docs/family_results.md and
+    # the results table in the README, which also has the flags for older looks.
     color_space: str = "lab"  # "lab" or "rgb": how average colors are compared
     avoid_radius: int = 2  # ban tiles placed within this many cells, in any direction; 0 = off
     embedding_layer: str = "layer1"  # which ResNet-18 stage to use: layer1 to layer4
     embedding_input_size: int = 64  # tiles are resized to this before the CNN sees them
     avoid_repeat_within: int = 6  # used when avoid_radius is 0: ban the last N tiles placed
     variety: float = 0.1  # 0.1 = choose randomly among tiles up to 10% worse than the best
-    seed: int = 0  # for variety: same seed, same picture
-    fill_order: str = "rows"  # "rows": left to right, top to bottom. "random": shuffled, using the seed
-    color_shift: float = 0.3  # 0 = untouched tiles, 1 = each tile takes on its cell's average color
+    seed: int = 0  # for variety and random order: same seed, same picture
+    fill_order: str = "random"  # shuffled, using the seed. "rows": left to right, top to bottom
+    color_shift: float = 0.45  # 0 = untouched tiles, 1 = each tile takes on its cell's average color
     cache_dir: str = "cache"
     use_cache: bool = True
 

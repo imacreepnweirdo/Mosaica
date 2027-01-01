@@ -1,6 +1,6 @@
 # All measured settings
 
-Averages over 8 photos, made by `python -m mosaica.analysis.evaluate`. The columns are explained in the README, and the exact options behind each name are in `analysis/evaluate.py`. Names starting with `new_` use the current defaults and change only the matcher.
+Averages over 8 photos, made by `python -m mosaica.analysis.evaluate`. The columns are explained in the README, and the exact options behind each name are in `analysis/evaluate.py`. Names starting with `new_` use the defaults from before the family photo options and change only the matcher.
 
 | setting | color_near | color_far | structure | detail | repeat_above | repeat_near | tile_change |
 |---|---|---|---|---|---|---|---|

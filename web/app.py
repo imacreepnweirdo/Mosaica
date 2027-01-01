@@ -24,15 +24,17 @@ from PIL import Image
 
 from mosaica.codebook.loader import load_codebook
 from mosaica.core.config import MosaicConfig, build_renderer
+from mosaica.core.grid import gridded_size
+from mosaica.core.overlay import MAX_OVERLAY
 from mosaica.core.photo import PhotoError, open_photo, photo_size
-from mosaica.core.pipeline import run_mosaic
+from mosaica.core.pipeline import run_config
 
-CELL = 16  # matching always uses 16 px cells; the photo is resized to fit
+CELL = 16  # matching always uses 16 px cells
 
 MAX_UPLOAD_MB = 20
 MAX_UPLOAD_PIXELS = 60_000_000     # a small file can unpack into a gigantic picture
 MAX_ACROSS = 120
-MAX_CELLS = 15_000                 # also limits very tall photos
+MAX_CELLS = 22_000                 # enough for a tall phone photo (9:16) at 120 across
 MAX_OUTPUT_PIXELS = 60_000_000
 MAX_JOBS_KEPT = 5                  # older pictures are deleted
 
@@ -73,7 +75,7 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
     """embedding_extractor: a stand-in for the CNN, used by the tests."""
     # Loading the tiles now reports unusable photos when the server starts, and
     # leaves them in the cache, so the first mosaic does not have to wait.
-    tile_count = len(load_codebook(codebook_dir, CELL, CELL, cache_dir))
+    photo_count = len(load_codebook(codebook_dir, CELL, CELL, cache_dir, crops=MosaicConfig.crops).photos)
 
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
@@ -105,8 +107,7 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
 
         try:
             renderer = build_renderer(config, embedding_extractor=embedding_extractor)
-            mosaic = run_mosaic(config.target_path, config.output_path, renderer, CELL, CELL, batch_size=32,
-                                output_tile_size=config.output_tile_size, progress=progress)
+            mosaic = run_config(config, renderer, batch_size=32, progress=progress)
             job.update(width=mosaic.width, height=mosaic.height, seconds=round(time.perf_counter() - start, 1),
                        state="done")
         except Exception:
@@ -139,8 +140,11 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
     @app.get("/")
     def index():
         return render_template(
-            "index.html", tile_count=tile_count, max_upload_mb=MAX_UPLOAD_MB, max_across=MAX_ACROSS,
-            defaults={"color_shift": round(100 * MosaicConfig.color_shift),
+            "index.html", photo_count=photo_count, max_upload_mb=MAX_UPLOAD_MB, max_across=MAX_ACROSS,
+            max_overlay=round(100 * MAX_OVERLAY),
+            defaults={"tiles_across": MosaicConfig.tiles_across,
+                      "overlay": round(100 * MosaicConfig.overlay),
+                      "color_shift": round(100 * MosaicConfig.color_shift),
                       "variety": round(100 * MosaicConfig.variety),
                       "avoid_radius": max(1, MosaicConfig.avoid_radius)})
 
@@ -148,6 +152,7 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
     def start_job():
         across = read_number("tiles_across", 5, MAX_ACROSS)
         tile_size = read_number("tile_size", 8, 128)
+        overlay = read_number("overlay", 0, round(100 * MAX_OVERLAY)) / 100
         color_shift = read_number("color_shift", 0, 100) / 100
         variety = read_number("variety", 0, 100) / 100
         avoid_radius = read_number("avoid_radius", 1, 4)
@@ -156,18 +161,21 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
             raise BadRequest("Unknown matcher.")
 
         photo = read_photo()
-        down = max(1, round(across * photo.height / photo.width))
-        cells = across * down
+        cells = across * gridded_size(photo.width, photo.height, CELL, CELL, tiles_across=across)[1] // CELL
         if cells > MAX_CELLS:
             raise BadRequest(f"That needs {cells} tiles; the limit is {MAX_CELLS}. Use fewer tiles across.")
         if cells * tile_size ** 2 > MAX_OUTPUT_PIXELS:
             raise BadRequest("The finished picture would be too large. Use fewer or smaller tiles.")
 
+        # A photo with more detail than the mosaic can show only costs memory.
+        widest = across * max(tile_size, CELL)
+        if photo.width > widest:
+            photo = photo.resize((widest, max(1, round(widest * photo.height / photo.width))), Image.LANCZOS)
         job_id = uuid.uuid4().hex
-        photo.resize((across * CELL, down * CELL), Image.LANCZOS).save(job_file(job_id, "target.png"))
+        photo.save(job_file(job_id, "target.png"), compress_level=1)  # 1: a bigger file, but much faster
         config = MosaicConfig(
             mode="photo", target_path=job_file(job_id, "target.png"), output_path=job_file(job_id, "mosaic.png"),
-            tile_width=CELL, tile_height=CELL, output_tile_width=tile_size,
+            tile_width=CELL, tile_height=CELL, output_tile_width=tile_size, tiles_across=across, overlay=overlay,
             codebook_dir=codebook_dir, cache_dir=cache_dir, matcher=matcher,
             color_shift=color_shift, variety=variety, avoid_radius=avoid_radius)
 

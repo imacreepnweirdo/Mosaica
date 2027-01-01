@@ -46,7 +46,8 @@
       <input type="file" name="photo" id="photo" accept="image/jpeg,image/png,image/webp,image/bmp,image/heic,image/heif,.heic,.heif" required>
       <span class="hint">Up to {{ max_upload_mb }} MB. It stays on this computer.</span></label>
     <label class="field"><span>Tiles across <output></output></span>
-      <input type="range" name="tiles_across" min="10" max="{{ max_across }}" value="50"></label>
+      <input type="range" name="tiles_across" min="10" max="{{ max_across }}" value="{{ defaults.tiles_across }}">
+      <span class="hint">More tiles make small faces clearer.</span></label>
     <label class="field"><span>Drawn tile size <output></output></span>
       <input type="range" name="tile_size" min="16" max="96" step="8" value="48" data-unit=" px">
       <span class="hint">Bigger tiles show more of each photo when you zoom in.</span></label>
@@ -56,6 +57,9 @@
         <option value="hybrid">Color + texture (slower)</option>
         <option value="embedding">Texture only (slower)</option>
       </select></label>
+    <label class="field"><span>Your photo on top <output></output></span>
+      <input type="range" name="overlay" min="0" max="{{ max_overlay }}" step="5" value="{{ defaults.overlay }}" data-unit="%">
+      <span class="hint">A faint copy of your photo over the tiles. Makes faces clearer.</span></label>
     <label class="field"><span>Recolor tiles <output></output></span>
       <input type="range" name="color_shift" min="0" max="100" step="5" value="{{ defaults.color_shift }}" data-unit="%">
       <span class="hint">Higher looks closer to your photo, but changes the tile photos.</span></label>
@@ -68,7 +72,7 @@
   </form>
 
   <section class="result">
-    <p id="status" role="status">Choose a photo to begin. Tiles come from {{ tile_count }} photos on this computer.</p>
+    <p id="status" role="status">Choose a photo to begin. Tiles come from {{ photo_count }} photos on this computer.</p>
     <progress id="progress" max="100" value="0" hidden></progress>
     <div id="done" hidden>
       <div class="toolbar">

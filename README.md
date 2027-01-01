@@ -9,9 +9,9 @@ Two rendering modes share one pipeline:
 
 There is also a small [local web page](#web-demo) for trying it without the command line.
 
-![Target, original matcher, and the current defaults](docs/before_after.jpg)
+![Target, original matcher, and the improved matcher](docs/before_after.jpg)
 
-*Left: target. Middle: the original color matcher. Right: the current defaults. All tiles come from the same 200 photos, and the target is never one of them.*
+*Left: target. Middle: the original color matcher. Right: better color matching, no near repeats and some recoloring. This picture is older than the [family photo options](#family-photos), which are now the defaults. All tiles come from the same 200 photos, and the target is never one of them.*
 
 Inspired by [worldveil/photomosaic](https://github.com/worldveil/photomosaic), but built independently — see [Design notes](#design-notes-vs-the-reference-project).
 
@@ -97,6 +97,8 @@ mosaica/
 
 Eight photos (`analysis/targets.py`), 16 px cells, 200-photo codebook, each target left out of its own codebook. Every number is the average over the eight.
 
+These were measured before the [family photo options](#family-photos) existed. "Defaults" in this section means the defaults of that time, the row in bold: one tile per photo, a grid that depends on the photo's size, and no overlay.
+
 - **color near / far**: Lab color error after a small / large blur, like looking from close by / from far away. Lower is better.
 - **structure**: SSIM on blurred greyscale, are the shapes still there? Higher is better.
 - **detail**: SSIM with hardly any blur, do patterns *inside* tiles line up? Higher is better; always low for a mosaic.
@@ -116,7 +118,7 @@ Eight photos (`analysis/targets.py`), 16 px cells, 200-photo codebook, each targ
 | 2-D + Lab | 12.0 | 10.0 | 0.695 | 0.208 | 0.0 | 0.0 | 0.0 |
 | 2-D + Lab + variety 0.1 | 12.2 | 10.1 | 0.687 | 0.204 | 0.0 | 0.0 | 0.0 |
 | 2-D + RGB + variety 0.1 + shift 0.3 | 10.2 | 8.6 | 0.794 | 0.229 | 0.0 | 0.0 | 4.6 |
-| **Current defaults**: 2-D + Lab + variety 0.1 + shift 0.3 | 8.9 | 7.1 | 0.755 | 0.218 | 0.0 | 0.0 | 4.2 |
+| **Defaults then**: 2-D + Lab + variety 0.1 + shift 0.3 | 8.9 | 7.1 | 0.755 | 0.218 | 0.0 | 0.0 | 4.2 |
 | defaults, but shift 0.5 | 7.0 | 5.3 | 0.795 | 0.227 | 0.0 | 0.0 | 6.8 |
 | defaults, embedding layer1 at 224 px | 10.9 | 9.2 | 0.724 | 0.256 | 0.0 | 0.0 | 5.5 |
 | defaults, embedding layer4 at 224 px | 15.5 | 12.7 | 0.559 | 0.153 | 0.0 | 0.0 | 7.8 |
@@ -130,7 +132,7 @@ All 33 settings, including every layer and input size, are in [docs/results.md](
 **What helped**
 
 - **2-D avoidance** removed near repeats completely (51% → 0%) for a small loss in color and structure.
-- **Color shift** improved color, structure and detail together. The cost is that tiles are no longer exactly your photos. 0.3 is the default; 0.5 scores better and changes them more.
+- **Color shift** improved color, structure and detail together. The cost is that tiles are no longer exactly your photos. 0.5 scores better than 0.3 and changes them more.
 - **Lab** lowered color error clearly, and looks better: dark hills stay dark instead of turning green.
 
 **What did not help, or had a cost**
@@ -151,7 +153,14 @@ It needs the 201 photos in `examples/photos/`, which are not in the repository.
 
 ### Family photos
 
-For a gift made from a few dozen family photos, other options work better than the defaults: `--crops 7 --tiles-across 100 --fill-order random --color-shift 0.45 --overlay 0.2`. A face needs to be about 15 tiles wide to be recognisable, so small faces in groups need a finer grid or a closer photo. Measurements and tradeoffs: [docs/family_results.md](docs/family_results.md).
+The defaults are meant for a gift made from a few dozen family photos. They were chosen on eight portraits, couples and groups, each made from the same customer's 50 photos:
+
+- **7 crops per photo** give the matcher more colors to choose from.
+- **100 tiles across**, whatever the photo's size. A face needs to be about 15 tiles wide to be recognisable, so small faces in groups need a finer grid or a closer photo.
+- **Random fill order** removes the stripes of repeated tiles in plain areas.
+- **Color shift 0.45 and overlay 0.2** make faces clearer. The cost is that every tile is tinted.
+
+Measurements and tradeoffs: [docs/family_results.md](docs/family_results.md). For the looks from before, see [Usage](#usage).
 
 ### Which ResNet layer?
 
@@ -240,40 +249,47 @@ pip install -r mosaica/requirements.txt
 # color-block mode
 python -m mosaica.cli --mode color --target in.jpg --output out.png --tile-width 10 --tile-height 10
 
-# photo mode (recommended): match on 16 px cells, draw 64 px tiles
+# photo mode: 100 tiles across, each drawn 64 px wide with detail from your photos
 python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --output-tile-width 64
 
 # photo mode, hybrid: color for flat cells, embeddings for busy ones
 python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --matcher hybrid
 
-# the original look, from before these options existed
+# the look from before the family photo options: whole photos, a grid from the photo's size, no overlay
 python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ \
-    --color-space rgb --avoid-radius 0 --variety 0 --color-shift 0
+    --crops 1 --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0
+
+# the very first look, from before any of these options existed
+python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ \
+    --crops 1 --tiles-across 0 --fill-order rows --color-shift 0 --overlay 0 \
+    --color-space rgb --avoid-radius 0 --variety 0
 ```
 
 | flag | default | meaning |
 |---|---|---|
-| `--tile-width`, `--tile-height` | 16 | size of one cell in the target |
+| `--tile-width`, `--tile-height` | 16 | size of one cell in pixels; with `--tiles-across 0` this decides how many tiles there are |
 | `--output-tile-width` | cell size | draw each cell this wide, with detail from the original photos |
 | `--max-output-megapixels` | 100 | stop if the output would be larger than this |
-| `--enlargement` | 1 | enlarge the target first, for more cells |
-| `--tiles-across` | off | make the mosaic this many tiles wide, whatever the size of the target |
-| `--crops` | 1 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |
+| `--tiles-across` | 100 | make the mosaic this many tiles wide, whatever the size of the target; 0 makes one tile for every `--tile-width` pixels |
+| `--enlargement` | 1 | with `--tiles-across 0`: enlarge the target first, for more tiles |
+| `--crops` | 7 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |
 | `--matcher` | color | `color`, `embedding` or `hybrid` |
 | `--color-space` | lab | compare average colors in `lab` or `rgb` |
-| `--avoid-radius` | 2 | no repeats within this many cells; 0 uses `--avoid-repeat-within` |
+| `--avoid-radius` | 2 | no repeats within this many cells; 0 uses `--avoid-repeat-within` and needs `--fill-order rows` |
 | `--avoid-repeat-within` | 6 | with radius 0: no repeats within the last N tiles |
 | `--variety` | 0.1 | choose randomly among tiles up to 10% worse than the best |
-| `--fill-order` | rows | `random` chooses tiles in a shuffled order, which breaks up rows of repeats in plain areas |
+| `--fill-order` | random | `random` chooses tiles in a shuffled order, which breaks up rows of repeats in plain areas; or `rows` |
 | `--seed` | 0 | seed for `--variety` and `--fill-order random` |
-| `--color-shift` | 0.3 | recolor tiles 30% of the way towards the cell's color |
-| `--overlay` | 0 | 0 to 0.3: blend this much of the target over the finished mosaic |
+| `--color-shift` | 0.45 | recolor tiles 45% of the way towards the cell's color |
+| `--overlay` | 0.2 | 0 to 0.3: blend this much of the target over the finished mosaic |
 | `--embedding-layer` | layer1 | ResNet-18 stage: `layer1` to `layer4` |
 | `--embedding-input-size` | 64 | size cells are resized to for the CNN |
 | `--variance-percentile` | 95 | hybrid: the busiest 5% of cells use embeddings |
 | `--variance-floor` | 300 | hybrid: the automatic cutoff never goes below this |
 | `--variance-threshold` | off | hybrid: use this exact cutoff instead |
 | `--batch-size` | 128 | cells per CNN call; affects speed and memory only |
+
+In color mode, `--tiles-across` and `--overlay` are 0 unless you give them, so it still makes flat blocks of `--tile-width` pixels.
 
 After a hybrid run, the routing stats show how many cells went each way and the cutoff that was used.
 
@@ -335,7 +351,7 @@ From the folder that contains `mosaica/`:
 ```bash
 python -m mosaica.tests.test_smoke      # whole pipeline, including the real CNN
 python -m mosaica.tests.test_batching   # batching never changes the result
-python -m mosaica.tests.test_options    # avoidance, variety, color shift, tile size, tiles across, overlay, threshold
+python -m mosaica.tests.test_options    # avoidance, variety, color shift, tile size, tiles across, overlay, threshold, defaults
 python -m mosaica.tests.test_crops      # several tiles from one photo, random fill order
 python -m mosaica.tests.test_metrics    # quality scores on cases with known answers
 python -m mosaica.tests.test_web        # web demo

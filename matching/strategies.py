@@ -166,7 +166,7 @@ def build_avoidance(avoid_repeat_within=6, avoid_radius=0, variety=0.0, seed=0, 
     picker = TilePicker(variety, seed)
 
     if any_order and avoid_radius == 0:
-        raise ValueError("filling cells in random order needs an avoid radius of at least 1")
+        raise ValueError("an avoid radius of 0 only works when cells are filled in rows (--fill-order rows)")
     if avoid_radius > 0:
         avoidance = NeighborhoodAvoidance(avoid_radius, picker, photo_of, any_order)
         return avoidance, avoidance.max_banned * tiles_per_photo + spare_candidates

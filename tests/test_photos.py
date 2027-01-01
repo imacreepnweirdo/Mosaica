@@ -18,7 +18,7 @@ from PIL import Image
 from mosaica.codebook import cache, loader, scanner
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.photo import PhotoError, open_photo, photo_size
-from mosaica.core.pipeline import plan_output_size, run_mosaic
+from mosaica.core.pipeline import plan_output_size, run_config, run_mosaic
 from mosaica.tests.phone_photos import (STORED_AS, difference, display_p3_profile, save_rotated_heic,
                                         save_rotated_jpeg, to_display_p3, upright_photo)
 
@@ -175,7 +175,7 @@ def test_no_black_edges(folder):
 
 
 def test_batch_size_with_phone_photos(folder):
-    """Phone photos as tiles and as target: the result must not depend on --batch-size."""
+    """Phone photos as tiles and as target, all default options: the result must not depend on --batch-size."""
     photos = os.path.join(folder, "photos")
     os.makedirs(photos)
     photo = upright_photo()
@@ -186,8 +186,8 @@ def test_batch_size_with_phone_photos(folder):
     save_rotated_jpeg(photo, target, 6)
 
     config = MosaicConfig(mode="photo", target_path=target, output_path=os.path.join(folder, "out.png"),
-                          codebook_dir=photos, cache_dir=os.path.join(folder, "cache"))
-    pictures = [np.asarray(run_mosaic(target, config.output_path, build_renderer(config), 16, 16, batch_size=size))
+                          codebook_dir=photos, cache_dir=os.path.join(folder, "cache"), tiles_across=20)
+    pictures = [np.asarray(run_config(config, build_renderer(config), batch_size=size))
                 for size in (1, 7, 128)]
     assert np.array_equal(pictures[0], pictures[1]) and np.array_equal(pictures[0], pictures[2])
     print("test_batch_size_with_phone_photos: OK")

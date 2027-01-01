@@ -27,15 +27,15 @@ TITLE_HEIGHT = 56
 CAPTION_HEIGHT = 24
 
 FACE_TILES = 15  # about how many tiles wide a face must be to recognise the person
-RECOMMENDED = Setting(crops=7, across=100, shift=0.45, overlay=0.2, fill_order="random")
+DEFAULTS = Setting(crops=7, across=100, shift=0.45, overlay=0.2, fill_order="random")
 
 # Title -> setting. None is the photo itself.
 COLUMNS = {
     "photo": None,
-    "before: current defaults": Setting(across=None),
+    "before: old defaults": Setting(across=None),
     "rough test": Setting(crops=7, across=80, shift=0.6, overlay=0.2),
-    "recommended, without overlay": replace(RECOMMENDED, overlay=0),
-    "recommended": RECOMMENDED,
+    "defaults, without overlay": replace(DEFAULTS, overlay=0),
+    "defaults": DEFAULTS,
 }
 
 
@@ -47,11 +47,11 @@ def grid_for_faces(boxes):
 
 
 def columns_for(name):
-    """The usual columns, and a finer grid if the recommended one is too coarse for the smallest face."""
+    """The usual columns, and a finer grid if the default one is too coarse for the smallest face."""
     columns = dict(COLUMNS)
     across = grid_for_faces(FACE_BOXES[name])
-    if across > RECOMMENDED.across:
-        columns["finer, for small faces"] = replace(RECOMMENDED, across=across)
+    if across > DEFAULTS.across:
+        columns["finer, for small faces"] = replace(DEFAULTS, across=across)
     return columns
 
 

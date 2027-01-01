@@ -43,9 +43,22 @@ def plan_output_size(target_path, tile_width, tile_height, enlargement=1, output
     if width * height > max_output_pixels:
         raise OutputTooLargeError(
             f"the mosaic would be {width} x {height} = {width * height / 1e6:.0f} megapixels, over the limit of "
-            f"{max_output_pixels / 1e6:.0f}. Use a smaller output tile, bigger cells, less enlargement, "
+            f"{max_output_pixels / 1e6:.0f}. Use a smaller output tile, fewer tiles across or less enlargement, "
             f"or raise the limit.")
     return width, height
+
+
+def run_config(config, renderer, **options):
+    """
+    run_mosaic() with everything a MosaicConfig says, so that no option can be
+    forgotten in one of the places that make mosaics.
+
+    options: what is not about the look: batch_size, max_output_pixels, progress.
+    """
+    return run_mosaic(config.target_path, config.output_path, renderer, config.tile_width, config.tile_height,
+                      config.enlargement, output_tile_size=config.output_tile_size,
+                      tiles_across=config.tiles_across, overlay=config.overlay,
+                      fill_order=config.fill_order, seed=config.seed, **options)
 
 
 def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enlargement=1,
