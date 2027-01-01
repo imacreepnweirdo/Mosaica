@@ -19,9 +19,10 @@ from pillow_heif import register_heif_opener
 # so they are not turned a second time below.
 register_heif_opener()
 
-# Raise this number whenever open_photo() starts returning different pixels.
-# It is part of every cache name, so old cached tiles are then left unused.
-PHOTO_LOADING_VERSION = 2
+# Raise this number whenever open_photo() starts returning different pixels, or
+# codebook/loader.py starts accepting different photos. It is part of every
+# cache name, so old cached tiles are then left unused.
+PHOTO_LOADING_VERSION = 3
 
 _SRGB = ImageCms.createProfile("sRGB")
 

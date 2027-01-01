@@ -4,8 +4,11 @@ Check that photos open correctly, whatever a phone did to them. No CNN weights n
     python -m mosaica.tests.test_photos
 """
 
+import contextlib
 import hashlib
+import io
 import os
+import shutil
 import tempfile
 from unittest.mock import patch
 
@@ -112,7 +115,7 @@ def test_old_cache_is_not_used(folder):
     stat = os.stat(path)
     old_signature = hashlib.sha1(f"phone.jpg:{stat.st_size}:{int(stat.st_mtime)}".encode()).hexdigest()
     sideways = loader._to_bytes(loader._resize_cover(Image.open(path).convert("RGB"), 48, 32))
-    cache.save(cache_dir, f"codebook_{old_signature}_48x32", [sideways])
+    cache.save(cache_dir, f"codebook_{old_signature}_48x32", [sideways])  # the old version saved a plain list
 
     for run in ("new", "cached"):
         tile = loader.load_codebook(photos, 48, 32, cache_dir)[0]
@@ -123,6 +126,42 @@ def test_old_cache_is_not_used(folder):
     with patch.object(scanner, "PHOTO_LOADING_VERSION", 999):
         assert scanner.folder_signature(photos) != before
     print("test_old_cache_is_not_used: OK")
+
+
+def test_bad_photos_are_reported(folder):
+    """One good photo among bad ones: the bad ones are explained, the good one is used."""
+    photo = upright_photo()
+    good = os.path.join(folder, "a_good.jpg")
+    photo.save(good)
+    shutil.copy(good, os.path.join(folder, "b_copy.jpg"))
+    photo.resize((60, 40)).save(os.path.join(folder, "c_tiny.jpg"))
+    with open(good, "rb") as f:
+        whole = f.read()
+    with open(os.path.join(folder, "d_cut_off.jpg"), "wb") as f:
+        f.write(whole[:len(whole) // 2])
+    with open(os.path.join(folder, "e_empty.heic"), "wb"):
+        pass
+
+    for run in ("first", "cached"):  # the cached run must repeat the report
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            tiles = loader.load_codebook(folder, 48, 32, os.path.join(folder, "cache"))
+        said = said.getvalue()
+        assert len(tiles) == 1, run
+        for words in ("usable photos: 1, skipped: 4", "b_copy.jpg: an exact copy of a_good.jpg",
+                      "c_tiny.jpg: too small to look good (60 x 40 pixels", "d_cut_off.jpg: it is damaged: part",
+                      "e_empty.heic: it is damaged, or not a kind"):
+            assert words in said, (run, words, said)
+
+    os.remove(good)
+    os.remove(os.path.join(folder, "b_copy.jpg"))
+    try:
+        loader.load_codebook(folder, 48, 32, use_cache=False)
+    except ValueError as error:
+        assert "None of the 3 photos" in str(error)
+    else:
+        raise AssertionError("expected ValueError")
+    print("test_bad_photos_are_reported: OK")
 
 
 def test_batch_size_with_phone_photos(folder):
@@ -145,7 +184,8 @@ def test_batch_size_with_phone_photos(folder):
 
 
 TESTS = [test_all_orientations, test_planned_size_matches_result, test_color_profile, test_heic,
-         test_unreadable_photo, test_old_cache_is_not_used, test_batch_size_with_phone_photos]
+         test_unreadable_photo, test_old_cache_is_not_used, test_bad_photos_are_reported,
+         test_batch_size_with_phone_photos]
 
 if __name__ == "__main__":
     for test in TESTS:

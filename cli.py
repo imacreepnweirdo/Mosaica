@@ -9,6 +9,7 @@ Usage:
 import argparse
 
 from mosaica.core.config import MosaicConfig, build_renderer
+from mosaica.core.photo import PhotoError
 from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, DEFAULT_MAX_OUTPUT_PIXELS, plan_output_size, run_mosaic
 
 
@@ -99,13 +100,14 @@ def main():
         # Check the size first: preparing the codebook can be slow.
         plan_output_size(config.target_path, config.tile_width, config.tile_height, config.enlargement,
                          config.output_tile_size, max_output_pixels)
+        renderer = build_renderer(config)
+        run_mosaic(config.target_path, config.output_path, renderer, config.tile_width, config.tile_height,
+                   config.enlargement, batch_size=args.batch_size, output_tile_size=config.output_tile_size,
+                   max_output_pixels=max_output_pixels)
+    except PhotoError as error:  # tile photos with problems are skipped, so this is always the target
+        parser.error(f"the target photo {config.target_path} cannot be used: {error}")
     except ValueError as error:
         parser.error(str(error))
-
-    renderer = build_renderer(config)
-    run_mosaic(config.target_path, config.output_path, renderer, config.tile_width, config.tile_height,
-               config.enlargement, batch_size=args.batch_size, output_tile_size=config.output_tile_size,
-               max_output_pixels=max_output_pixels)
 
     # If this run used the hybrid matcher, print routing stats so the
     # threshold can be tuned on the next run — e.g. if almost everything

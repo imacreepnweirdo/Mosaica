@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from flask import Flask, jsonify, render_template, request, send_file
 from PIL import Image
 
-from mosaica.codebook.scanner import find_images
+from mosaica.codebook.loader import load_codebook
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.photo import PhotoError, open_photo, photo_size
 from mosaica.core.pipeline import run_mosaic
@@ -71,9 +71,9 @@ def read_photo():
 
 def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
     """embedding_extractor: a stand-in for the CNN, used by the tests."""
-    tile_count = len(find_images(codebook_dir))
-    if tile_count == 0:
-        raise ValueError(f"No usable images found in {codebook_dir}")
+    # Loading the tiles now reports unusable photos when the server starts, and
+    # leaves them in the cache, so the first mosaic does not have to wait.
+    tile_count = len(load_codebook(codebook_dir, CELL, CELL, cache_dir))
 
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024

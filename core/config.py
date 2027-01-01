@@ -74,7 +74,7 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         drawn_tiles = tiles
         if config.output_tile_size != cell_size:
             drawn_tiles = load_codebook(config.codebook_dir, *config.output_tile_size,
-                                        config.cache_dir, config.use_cache)
+                                        config.cache_dir, config.use_cache, report=False)  # said it above
 
         # folder_signature() changes automatically if the codebook folder's
         # contents change, so a stale feature cache never gets reused by

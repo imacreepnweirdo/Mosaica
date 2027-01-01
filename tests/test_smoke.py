@@ -24,7 +24,7 @@ def make_fixtures(tmp_dir):
     random.seed(0)
     for i in range(20):
         color = tuple(random.randint(0, 255) for _ in range(3))
-        Image.new("RGB", (32, 32), color).save(os.path.join(codebook_dir, f"t{i}.png"))
+        Image.new("RGB", (128, 128), color).save(os.path.join(codebook_dir, f"t{i}.png"))
 
     target_path = os.path.join(tmp_dir, "target.png")
     target = Image.new("RGB", (100, 80))
