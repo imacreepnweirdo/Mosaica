@@ -55,10 +55,11 @@ def read_photo_list(path):
     return photos
 
 
-def order_photos(names, dates, list_path=None):
+def order_photos(names, dates, list_path=None, copies=None):
     """
     names: the file name of every photo. dates: when each was taken, or None.
     list_path: the customer's JSON file, if there is one.
+    copies: left out copy -> the photo used in its place. The list may name either.
     """
     by_date = sorted(range(len(names)),
                      key=lambda i: (dates[i] is None, dates[i] or datetime.min, natural_key(names[i])))
@@ -73,6 +74,8 @@ def order_photos(names, dates, list_path=None):
         return PhotoOrder(by_date, [], [f"photos ordered by {method}"])
 
     number_of = {name.casefold(): i for i, name in enumerate(names)}
+    for copy, kept in (copies or {}).items():
+        number_of[copy.casefold()] = number_of[kept.casefold()]
     listed, starred, missing = [], set(), []
     for name, is_starred in read_photo_list(list_path):
         number = number_of.get(name.casefold())

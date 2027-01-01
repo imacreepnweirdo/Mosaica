@@ -319,16 +319,16 @@ After a hybrid run, the routing stats show how many cells went each way and the 
 - **Colors.** Photos with an embedded color profile, such as Display P3 from iPhones, are converted to sRGB.
 - **Formats.** JPEG, PNG, WebP, BMP and HEIC/HEIF.
 
-Damaged files, photos with a side under 100 pixels and exact copies are skipped, and the run says why:
+Damaged files, photos with a side under 100 pixels and copies are skipped, and the run says why:
 
 ```
 [codebook] usable photos: 50, skipped: 3
-  - WhatsApp copy.jpg: an exact copy of IMG_9345636.jpg
+  - IMG-20240531-WA0007.jpg: the same picture as IMG_9345636.jpg
   - broken.jpg: it is damaged: part of the picture is missing
   - preview.jpg: too small to look good (64 x 48 pixels; each side needs at least 100)
 ```
 
-Only byte-for-byte copies count as copies. The same picture saved again by another app is not noticed.
+A photo that was saved again or made smaller, for example by WhatsApp, counts as the same photo, and the largest file is used. Different shots from one photo shoot stay separate. Two shots from a fixed camera where almost nothing moved can be taken for copies; cropped, turned or recolored copies are not noticed.
 
 ### Face detection
 

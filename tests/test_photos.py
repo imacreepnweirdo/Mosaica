@@ -81,7 +81,7 @@ def test_heic(folder):
     assert difference(open_photo(os.path.join(folder, "iphone.heif")), photo) < 5
 
     tiles = loader.load_codebook(folder, 48, 32, use_cache=False).tiles
-    assert len(tiles) == 9
+    assert len(tiles) == 1, "nine times the same photo"
     small = photo.resize((48, 32), Image.LANCZOS)
     assert all(difference(tile, small) < 5 for tile in tiles)
     print("test_heic: OK")
