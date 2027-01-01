@@ -15,9 +15,10 @@ import numpy as np
 
 from mosaica.core.grid import is_in_oval
 from mosaica.core.photo import photo_size
-from mosaica.faces.detector import faces_in_file, find_faces, head
+from mosaica.faces.detector import Face, faces_in_file, find_faces, head
 
 TILES_PER_FACE = 16  # what auto aims for
+HEAD_GAP = 1 / 3  # large photos stay this far from a head, as a part of the face's width
 ENOUGH_TILES = 15  # faces with fewer get smaller tiles
 FEWEST_ACROSS, MOST_ACROSS = 100, 120
 FEWEST_LARGER_TILES = 60  # with the "larger tiles" option: photos are easier to see, big faces are coarser
@@ -88,8 +89,8 @@ def choose_small_tiles(faces, across):
 
 def cells_on_faces(columns, rows, faces, cell_width, cell_height):
     """
-    Which cells must stay free of large photos? An array [row, column] with True
-    for every cell that touches a face, or has its middle on the head around it.
+    Which cells show a face? An array [row, column] with True for every cell that
+    touches a face, or has its middle on the head around it.
 
     faces: boxes as parts of the picture. cell_width, cell_height: also as parts.
     """
@@ -100,6 +101,32 @@ def cells_on_faces(columns, rows, faces, cell_width, cell_height):
                     & (top < face.bottom) & (top + cell_height > face.top))
         on_face |= is_in_oval(left + cell_width / 2, top + cell_height / 2, head(face))
     return on_face
+
+
+def hair(face, shape):
+    """
+    A box with room for a bun or ponytails. Bigger than head(), because somebody who
+    looks down has a low face box: on family_bench, the girl's hair needs all of this.
+    """
+    return Face(face.left - 0.4 * face.width, face.top - 0.6 * face.width * shape,
+                face.right + 0.4 * face.width, face.bottom + 0.1 * face.height)
+
+
+def cells_near_heads(columns, rows, faces, cell_width, cell_height, shape):
+    """
+    Which cells must stay free of large photos? Like cells_on_faces(), but True for every
+    cell on a head, hair included, or closer to it than HEAD_GAP times the face's width.
+
+    shape: width / height of the picture, to measure the same distance across and down.
+    """
+    left, top = np.arange(columns) * cell_width, np.arange(rows)[:, None] * cell_height
+    near = np.zeros((rows, columns), dtype=bool)
+    for face in faces or ():
+        box = hair(face, shape)
+        across = np.maximum(0, np.maximum(box.left - (left + cell_width), left - box.right))
+        down = np.maximum(0, np.maximum(box.top - (top + cell_height), top - box.bottom)) / shape
+        near |= np.hypot(across, down) < HEAD_GAP * face.width
+    return near
 
 
 def plan_grid(config, photo=None):

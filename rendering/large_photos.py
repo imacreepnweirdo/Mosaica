@@ -82,7 +82,7 @@ def choose_places(pictures, cell_colors, blocked, size=SMALLEST, edge=EDGE):
     Returns (column, row) for every picture, or None for those that do not fit.
 
     cell_colors: the target's average color in every cell, in Lab.
-    blocked: True for the cells that must stay free, because of a face.
+    blocked: True for the cells that must stay free, because of a head.
     size: how many cells wide and high a large photo is.
     edge: how many cells to stay away from the edge of the mosaic.
     """
@@ -95,6 +95,9 @@ def choose_places(pictures, cell_colors, blocked, size=SMALLEST, edge=EDGE):
     costs[:, touches_blocked] = np.inf
     costs[:, :edge] = costs[:, rows - edge - size + 1:] = np.inf
     costs[:, :, :edge] = costs[:, :, columns - edge - size + 1:] = np.inf
+
+    if not np.isfinite(costs).any():
+        return [None] * len(pictures)  # heads fill the whole picture
 
     # Few lines leave more room to move up and down, many lines hold more photos. Try them
     # all, but no higher lines than this: photos in one line then differ by up to one photo

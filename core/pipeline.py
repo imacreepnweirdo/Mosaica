@@ -19,7 +19,7 @@ from PIL import Image
 from mosaica.core import grid
 from mosaica.core.overlay import add_overlay
 from mosaica.core.photo import open_photo, photo_size
-from mosaica.faces.grid_plan import cells_on_faces
+from mosaica.faces.grid_plan import cells_near_heads, cells_on_faces
 
 DEFAULT_BATCH_SIZE = 128
 DEFAULT_MAX_OUTPUT_PIXELS = 100_000_000  # 100 megapixels needs about 300 MB of memory
@@ -112,8 +112,8 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
         whole = len(cells)
         cells = grid.split_cells(cells, small_tile_areas, target.width, target.height)
         print(f"[pipeline] {(len(cells) - whole) // 3} of the {whole} cells get 2 x 2 smaller tiles")
-    on_face = cells_on_faces(grid_width, grid_height, target_faces,
-                             tile_width / target.width, tile_height / target.height)
+    layout = grid_width, grid_height, target_faces, tile_width / target.width, tile_height / target.height
+    on_face = cells_on_faces(*layout)
     for cell in cells:
         if cell.part is not None:
             on_face[cell.gy, cell.gx] = True
@@ -121,8 +121,9 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
     margin_x, margin_y = math.ceil(cut_off[0] * grid_width), math.ceil(cut_off[1] * grid_height)
     on_face[:margin_y] = on_face[grid_height - margin_y:] = True
     on_face[:, :margin_x] = on_face[:, grid_width - margin_x:] = True
+    no_large_photos = on_face | cells_near_heads(*layout, target.width / target.height)
     covered_cells = renderer.plan_layout(
-        grid.cell_colors(target, tile_width, tile_height), on_face, max(margin_x, margin_y))
+        grid.cell_colors(target, tile_width, tile_height), on_face, no_large_photos, max(margin_x, margin_y))
     cells = [cell for cell in cells if (cell.gx, cell.gy) not in covered_cells]
 
     if fill_order == "random":

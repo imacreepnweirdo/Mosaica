@@ -150,6 +150,7 @@ The 12 starred photos on family_bench (120 across), on old_man and wedding_coupl
 | wedding_couple | 24.7 | 26.6 |
 
 - Spreading them costs 2 to 4 Lab, and every photo is easier to find. On old_man the face fills most of the picture, so they stay near the edges.
+- **Gap around heads.** That table was made when a starred photo could touch hair. They now stay a third of the face's width away from a box with room for hair. All 12 still fit at full size on the targets that were checked, except old_man: his head fills the whole picture, so no starred photo is drawn large and the run says so.
 
 ## Prints
 

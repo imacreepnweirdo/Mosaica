@@ -8,13 +8,14 @@ from abc import ABC, abstractmethod
 
 
 class Renderer(ABC):
-    def plan_layout(self, cell_colors, on_face, margin=0):
+    def plan_layout(self, cell_colors, on_face, no_large_photos, margin=0):
         """
         Called first. A renderer that draws some photos over several cells decides
         here where they go, and returns the cells they cover as a set of (column, row).
 
         cell_colors: average color of every cell in Lab, [row, column, 3].
         on_face: True for the cells on a face, [row, column], and for those that are cut off in print.
+        no_large_photos: also True for the cells close to a head, where no large photo may go.
         margin: how many cells are cut off in print at each edge.
         """
         return set()

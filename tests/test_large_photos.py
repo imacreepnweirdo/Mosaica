@@ -17,10 +17,11 @@ from PIL import Image
 
 from mosaica import cli
 from mosaica.codebook.crops import cut_centered
+from mosaica.core.color import rgb_to_lab
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.pipeline import run_config
-from mosaica.faces.detector import Face
-from mosaica.faces.grid_plan import cells_on_faces
+from mosaica.faces.detector import Face, head
+from mosaica.faces.grid_plan import cells_near_heads, cells_on_faces, hair
 from mosaica.rendering.large_photos import (
     GAP, LEFT_OUT, TOO_CLOSE, _places_in_order, choose_places, choose_size_and_places, size_in_cells)
 from mosaica.tests.test_batching import FakeEmbeddingExtractor
@@ -121,6 +122,37 @@ def test_cells_on_faces():
     print("test_cells_on_faces: OK")
 
 
+def test_gap_around_heads():
+    """A third of the face's width stays free around the head, the same distance across and down."""
+    face = Face(0.4, 0.4, 0.52, 0.6)  # in a picture twice as wide as high; the gap is 0.04 of its width
+    near = cells_near_heads(200, 100, [face], 1 / 200, 1 / 100, 2)
+    rows, columns = np.nonzero(near)
+    around = hair(face, 2)
+    assert around.left < head(face).left and around.top < head(face).top and around.right > head(face).right
+    assert abs(columns.min() / 200 - (around.left - 0.04)) <= 1 / 200
+    assert abs((columns.max() + 1) / 200 - (around.right + 0.04)) <= 1 / 200
+    assert abs(rows.min() / 100 - (around.top - 0.08)) <= 1 / 100, "0.04 of the width is 0.08 of the height"
+    assert abs((rows.max() + 1) / 100 - (around.bottom + 0.08)) <= 1 / 100
+    assert near[int(around.top * 100), int(around.left * 200)], "the corners of the head, where a bun can be"
+    assert not near[rows.min(), columns.min()], "the gap is round at the corners"
+    assert (near | ~cells_on_faces(200, 100, [face], 1 / 200, 1 / 100)).all(), "never less than the face itself"
+    assert not cells_near_heads(200, 100, None, 1 / 200, 1 / 100, 2).any()
+
+    # No photo in the gap, even if its color fits best there. In a narrow picture they become smaller first.
+    picture = Image.new("RGB", (32, 32), "red")
+    colors = np.zeros((40, 40, 3))
+    face = Face(0.4, 0.4, 0.6, 0.65)
+    near = cells_near_heads(40, 40, [face], 1 / 40, 1 / 40, 1)
+    colors[near] = rgb_to_lab(np.array([[255.0, 0, 0]]))[0]
+    size, places = choose_size_and_places([picture] * 8, colors, near, 8)
+    assert size == 6 and None not in places
+    for column, row in places:
+        assert not near[row:row + size, column:column + size].any()
+    everywhere = np.ones((40, 40), dtype=bool)
+    assert choose_places([picture] * 2, colors, everywhere) == [None, None], "a close-up: no room at all"
+    print("test_gap_around_heads: OK")
+
+
 def test_centered_on_faces():
     """A wide photo is cut around the face, or as close to it as the photo's edge allows."""
     across = np.tile(np.arange(200, dtype=np.uint8), (100, 1))
@@ -208,6 +240,7 @@ if __name__ == "__main__":
     test_spread()
     test_smaller_before_dropping()
     test_cells_on_faces()
+    test_gap_around_heads()
     test_centered_on_faces()
     with tempfile.TemporaryDirectory() as folder:
         made = test_whole_mosaics(folder)

@@ -52,13 +52,13 @@ class PhotoTileRenderer(Renderer):
 
         self._tile_means = [mean_color(tile) for tile in tiles]
 
-    def plan_layout(self, cell_colors, on_face, margin=0):
+    def plan_layout(self, cell_colors, on_face, no_large_photos, margin=0):
         self._cell_colors, self._on_face = cell_colors, on_face
         if self.soft_order:
             self.soft_order.columns = on_face.shape[1]
         wanted_size = self.large_size
         self.large_size, places = choose_size_and_places(
-            [picture for _, picture in self.starred], cell_colors, on_face, wanted_size, EDGE + margin)
+            [picture for _, picture in self.starred], cell_colors, no_large_photos, wanted_size, EDGE + margin)
         self.large_photos = [LargePhoto(photo, *place, picture, self.large_size)
                              for (photo, picture), place in zip(self.starred, places) if place]
         for large in self.large_photos:
@@ -74,7 +74,8 @@ class PhotoTileRenderer(Renderer):
         too_many = [self.photos[photo] for (photo, _), place in zip(self.starred, places) if not place]
         if too_many:
             print(f"[large] warning: only {len(self.large_photos)} of the {len(self.starred)} starred photos fit beside the "
-                  f"faces, even at the smallest size. These stay normal tiles: {', '.join(too_many)}. To fit more, use more --tiles-across.")
+                  f"heads, even at the smallest size. These stay normal tiles: {', '.join(too_many)}. To fit more, "
+                  "choose a main photo with more space around the people, star fewer photos, or use more --tiles-across.")
         covered = {cell for large in self.large_photos for cell in large.cells()}
 
         # Enough room for every photo? Say so now, because drawing takes a while.
