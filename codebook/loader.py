@@ -9,13 +9,27 @@ one) are skipped and listed in plain language; the rest are used as normal.
 import hashlib
 import io
 import os
+from dataclasses import dataclass
 
 from PIL import Image
 
 from mosaica.codebook import scanner, cache
+from mosaica.codebook.crops import make_crops
 from mosaica.core.photo import PhotoError, open_photo
 
 MIN_PHOTO_SIDE = 100  # pixels; anything smaller is an icon or a preview, not a photo
+
+
+@dataclass
+class Codebook:
+    """The tiles, and which photo each one was cut from."""
+
+    tiles: list  # tile-sized pictures
+    photo_of: list  # photo_of[tile number] = photo number
+    photos: list  # photos[photo number] = file name
+
+    def __len__(self):
+        return len(self.tiles)
 
 
 def _resize_cover(image, width, height):
@@ -49,9 +63,9 @@ def _to_bytes(image):
     return buf.getvalue()
 
 
-def _make_tiles(paths, tile_width, tile_height):
-    """Returns (tiles, problems): one tile per usable photo, one sentence per skipped photo."""
-    tiles, problems = [], []
+def _make_codebook(paths, tile_width, tile_height, crops):
+    """Returns (codebook, problems), with one sentence in problems per skipped photo."""
+    codebook, problems = Codebook([], [], []), []
     first_with = {}  # fingerprint of a file's contents -> name of the first file that had them
 
     for path in paths:
@@ -72,46 +86,57 @@ def _make_tiles(paths, tile_width, tile_height):
             problems.append(f"{name}: too small to look good ({photo.width} x {photo.height} pixels; "
                             f"each side needs at least {MIN_PHOTO_SIDE})")
             continue
-        tiles.append(_resize_cover(photo, tile_width, tile_height))
 
-    return tiles, problems
+        codebook.photos.append(name)
+        for crop in make_crops(photo, crops, MIN_PHOTO_SIDE):
+            codebook.tiles.append(_resize_cover(crop, tile_width, tile_height))
+            codebook.photo_of.append(len(codebook.photos) - 1)
+
+    return codebook, problems
 
 
-def _print_report(used, problems):
-    print(f"[codebook] usable photos: {used}, skipped: {len(problems)}")
+def _print_report(codebook, problems):
+    print(f"[codebook] usable photos: {len(codebook.photos)}, skipped: {len(problems)}")
+    if len(codebook.tiles) > len(codebook.photos):
+        print(f"[codebook] {len(codebook.tiles)} tiles cut from them")
     for problem in problems:
         print(f"  - {problem}")
 
 
-def load_codebook(codebook_dir, tile_width, tile_height, cache_dir="cache", use_cache=True, report=True):
+def load_codebook(codebook_dir, tile_width, tile_height, cache_dir="cache", use_cache=True, report=True, crops=1):
     """
-    Returns a list of PIL Images, one per usable photo in codebook_dir, each
-    resized to (tile_width, tile_height).
+    Returns a Codebook with tiles of (tile_width, tile_height) pixels.
+
+    crops: the most tiles to cut from one photo. 1 uses each photo whole.
 
     report: say how many photos can be used, and why any others were skipped.
     """
 
     signature = scanner.folder_signature(codebook_dir)
-    cache_key = f"codebook_{signature}_{tile_width}x{tile_height}"
+    cache_key = f"codebook_{signature}_{tile_width}x{tile_height}_crops{crops}"
 
     if use_cache:
         cached = cache.load(cache_dir, cache_key)
         if cached is not None:
+            tiles = [Image.open(io.BytesIO(b)) for b in cached["tiles"]]
+            codebook = Codebook(tiles, cached["photo_of"], cached["photos"])
             if report:
-                _print_report(len(cached["tiles"]), cached["problems"])
-            return [Image.open(io.BytesIO(b)) for b in cached["tiles"]]
+                _print_report(codebook, cached["problems"])
+            return codebook
 
     paths = scanner.find_images(codebook_dir)
     if not paths:
         raise ValueError(f"No photos found in {codebook_dir}")
 
-    tiles, problems = _make_tiles(paths, tile_width, tile_height)
+    codebook, problems = _make_codebook(paths, tile_width, tile_height, crops)
     if report:
-        _print_report(len(tiles), problems)
-    if not tiles:
+        _print_report(codebook, problems)
+    if not codebook.tiles:
         raise ValueError(f"None of the {len(paths)} photos in {codebook_dir} can be used")
 
     if use_cache:
-        cache.save(cache_dir, cache_key, {"tiles": [_to_bytes(t) for t in tiles], "problems": problems})
+        cache.save(cache_dir, cache_key, {"tiles": [_to_bytes(tile) for tile in codebook.tiles],
+                                          "photo_of": codebook.photo_of, "photos": codebook.photos,
+                                          "problems": problems})
 
-    return tiles
+    return codebook

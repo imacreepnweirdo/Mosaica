@@ -39,7 +39,18 @@ class FeatureExtractor(ABC):
 
 
 class AvoidanceStrategy(ABC):
-    """Decides which candidate (of several ranked matches) to actually use."""
+    """
+    Decides which candidate (of several ranked matches) to actually use.
+
+    photo_of: which photo each tile was cut from, or None if every tile is
+    its own photo. Repeats are about photos: two crops of one photo next to
+    each other look like a repeat too.
+    """
+
+    photo_of = None
+
+    def photo(self, tile):
+        return tile if self.photo_of is None else self.photo_of[tile]
 
     @abstractmethod
     def choose(self, ranked_candidate_ids, distances=None, position=None):

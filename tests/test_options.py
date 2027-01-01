@@ -70,11 +70,11 @@ def test_output_tile_size(folder):
                             output_tile_size=config.output_tile_size)
         renderers.append(renderer)
     assert output.size == (4 * 64, 3 * 64)
-    assert renderers[0].choices == renderers[1].choices, "drawing size must not change the matching"
+    assert renderers[0].tile_at == renderers[1].tile_at, "drawing size must not change the matching"
 
     # Real detail: a 64 px tile must equal the original photo shrunk to 64 px,
     # not a 16 px tile blown up.
-    first = renderers[1].choices[0]
+    first = renderers[1].tile_at[0, 0]
     original = Image.open(scanner.find_images(big.codebook_dir)[first]).convert("RGB")
     drawn = output.crop((0, 0, 64, 64))
     assert np.array_equal(np.asarray(drawn), np.asarray(original.resize((64, 64), Image.LANCZOS)))

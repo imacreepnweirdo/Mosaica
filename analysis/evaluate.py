@@ -98,10 +98,10 @@ def score_target(setting, name):
     size = (columns * CELL, rows * CELL)
     mosaic = np.asarray(output if output.size == size else output.resize(size, Image.BOX))
     target = np.asarray(Image.open(config.target_path).convert("RGB").crop((0, 0) + size))
-    tile_grid = np.array(renderer.choices).reshape(rows, columns)
+    tile_grid = renderer.tile_grid()
 
     scores = picture_scores(target, mosaic, CELL)
-    scores.update(repeat_scores(tile_grid))
+    scores.update(repeat_scores(renderer.photo_grid()))
     scores.update(tile_change(np.asarray(output), untouched_mosaic(renderer, tile_grid)))
     return scores
 

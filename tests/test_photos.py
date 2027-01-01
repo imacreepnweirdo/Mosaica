@@ -80,7 +80,7 @@ def test_heic(folder):
     save_rotated_heic(p3_pixels, os.path.join(folder, "iphone.heif"), 6, profile)
     assert difference(open_photo(os.path.join(folder, "iphone.heif")), photo) < 5
 
-    tiles = loader.load_codebook(folder, 48, 32, use_cache=False)
+    tiles = loader.load_codebook(folder, 48, 32, use_cache=False).tiles
     assert len(tiles) == 9
     small = photo.resize((48, 32), Image.LANCZOS)
     assert all(difference(tile, small) < 5 for tile in tiles)
@@ -118,7 +118,7 @@ def test_old_cache_is_not_used(folder):
     cache.save(cache_dir, f"codebook_{old_signature}_48x32", [sideways])  # the old version saved a plain list
 
     for run in ("new", "cached"):
-        tile = loader.load_codebook(photos, 48, 32, cache_dir)[0]
+        tile = loader.load_codebook(photos, 48, 32, cache_dir).tiles[0]
         assert difference(tile, upright_photo().resize((48, 32), Image.LANCZOS)) < 5, run
 
     # The embedding cache is named after the same signature, so it changes too.

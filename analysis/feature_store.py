@@ -41,7 +41,7 @@ def pixel_key(image):
 
 def images_for(name):
     if name == "codebook":
-        return load_codebook(PHOTOS_DIR, CELL, CELL, cache_dir=CACHE_DIR)
+        return load_codebook(PHOTOS_DIR, CELL, CELL, cache_dir=CACHE_DIR).tiles
     target = Image.open(target_path(name)).convert("RGB")
     return [grid.crop_cell(target, c) for c in grid.iter_cells(target.width, target.height, CELL, CELL)]
 
@@ -107,7 +107,7 @@ def fill_pipeline_cache():
     names = [os.path.basename(p) for p in find_images(PHOTOS_DIR)]
     for target, file_name in TARGETS.items():
         keep = [i for i, name in enumerate(names) if name != file_name]
-        key = f"embeddings_{folder_signature(codebook_without(target))}_{CELL}x{CELL}_resnet18_layer4_224px"
+        key = f"embeddings_{folder_signature(codebook_without(target))}_{CELL}x{CELL}_resnet18_layer4_224px_crops1"
         cache.save(CACHE_DIR, key, vectors[keep])
 
 

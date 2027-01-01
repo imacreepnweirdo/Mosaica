@@ -3,7 +3,7 @@ AvoidanceStrategy implementations: how to pick one tile from several ranked
 candidate matches.
 """
 
-from collections import deque
+from collections import Counter, deque
 
 import numpy as np
 
@@ -42,9 +42,12 @@ class TilePicker:
         return nearly_as_good[rng.integers(len(nearly_as_good))]
 
 
-def _pick_allowed(picker, tile_ids, distances, position, banned):
-    """Drop the banned tiles, then let the picker choose. None if nothing is left."""
-    allowed = [i for i, tile in enumerate(tile_ids) if tile not in banned]
+def _pick_allowed(picker, tile_ids, distances, position, photo, banned):
+    """
+    Drop every tile cut from a banned photo, then let the picker choose.
+    photo: function that gives a tile's photo. Returns None if nothing is left.
+    """
+    allowed = [i for i, tile in enumerate(tile_ids) if photo(tile) not in banned]
     if not allowed:
         return None
     allowed_distances = None if distances is None else [distances[i] for i in allowed]
@@ -63,15 +66,16 @@ class NoAvoidance(AvoidanceStrategy):
 
 class CooldownAvoidance(AvoidanceStrategy):
     """
-    Skip any candidate used within the last `window` picks; fall back to the
+    Skip any photo used within the last `window` picks; fall back to the
     best match if every candidate in the ranked list is on cooldown.
 
     Only looks back along the current row, so it cannot stop a tile from
     landing directly below itself. NeighborhoodAvoidance can.
     """
 
-    def __init__(self, window=6, picker=None):
+    def __init__(self, window=6, picker=None, photo_of=None):
         self.window = window
+        self.photo_of = photo_of
         self.picker = picker or TilePicker()
         self.reset()
 
@@ -83,16 +87,16 @@ class CooldownAvoidance(AvoidanceStrategy):
         self._recent = deque(maxlen=self.window)
 
     def choose(self, ranked_candidate_ids, distances=None, position=None):
-        chosen = _pick_allowed(self.picker, ranked_candidate_ids, distances, position, self._recent)
+        chosen = _pick_allowed(self.picker, ranked_candidate_ids, distances, position, self.photo, self._recent)
         if chosen is None:
             chosen = ranked_candidate_ids[0]
-        self._recent.append(chosen)
+        self._recent.append(self.photo(chosen))
         return chosen
 
 
 class NeighborhoodAvoidance(AvoidanceStrategy):
     """
-    Skip any candidate already placed within `radius` cells, in any
+    Skip any photo already placed within `radius` cells, in any
     direction, including the rows above.
 
     Cells are filled left to right, top to bottom, so with radius 2 the cells
@@ -103,19 +107,20 @@ class NeighborhoodAvoidance(AvoidanceStrategy):
         # # X . .
     """
 
-    def __init__(self, radius=2, picker=None):
+    def __init__(self, radius=2, picker=None, photo_of=None):
         self.radius = radius
+        self.photo_of = photo_of
         self.picker = picker or TilePicker()
         self.reset()
 
     @property
     def max_banned(self):
-        """The most tiles that can be banned at once (12 for radius 2)."""
+        """The most photos that can be banned at once (12 for radius 2)."""
         return self.radius * (2 * self.radius + 1) + self.radius
 
     def reset(self):
-        self._placed = {}      # (column, row) -> tile
-        self._last_used = {}   # tile -> how many cells were filled when it was last placed
+        self._placed = {}      # (column, row) -> photo
+        self._last_used = {}   # photo -> how many cells were filled when it was last placed
 
     def choose(self, ranked_candidate_ids, distances=None, position=None):
         if position is None:
@@ -127,35 +132,38 @@ class NeighborhoodAvoidance(AvoidanceStrategy):
                   for dx in range(-self.radius, self.radius + 1)]
         banned = {self._placed[cell] for cell in nearby if cell in self._placed}
 
-        chosen = _pick_allowed(self.picker, ranked_candidate_ids, distances, position, banned)
+        chosen = _pick_allowed(self.picker, ranked_candidate_ids, distances, position, self.photo, banned)
         if chosen is None:
-            # Only possible with a very small codebook: reuse the tile that
-            # was placed longest ago.
-            chosen = min(ranked_candidate_ids, key=lambda tile: self._last_used[tile])
+            # Only possible with very few photos: reuse the one that was
+            # placed longest ago.
+            chosen = min(ranked_candidate_ids, key=lambda tile: self._last_used[self.photo(tile)])
 
-        self._last_used[chosen] = len(self._placed)
-        self._placed[position] = chosen
+        self._last_used[self.photo(chosen)] = len(self._placed)
+        self._placed[position] = self.photo(chosen)
         return chosen
 
 
-def build_avoidance(avoid_repeat_within=6, avoid_radius=0, variety=0.0, seed=0):
+def build_avoidance(avoid_repeat_within=6, avoid_radius=0, variety=0.0, seed=0, photo_of=None):
     """
-    avoid_radius > 0: ban tiles placed within that many cells in any direction.
-    Otherwise avoid_repeat_within > 0: ban the last N tiles placed.
+    avoid_radius > 0: ban photos placed within that many cells in any direction.
+    Otherwise avoid_repeat_within > 0: ban the last N photos placed.
+    photo_of: which photo each tile was cut from; None if each is its own photo.
 
     Returns (avoidance, lookahead_k). lookahead_k is how many candidate tiles
     the matcher must rank; it has to be larger than the number of tiles that
-    can be banned at once, or there might be none left to choose.
+    can be banned at once, or there might be none left to choose. Banning one
+    photo bans all its tiles, so 12 photos with 7 crops each can be 84 tiles.
     """
     spare_candidates = 8
+    tiles_per_photo = max(Counter(photo_of).values()) if photo_of else 1
     picker = TilePicker(variety, seed)
 
     if avoid_radius > 0:
-        avoidance = NeighborhoodAvoidance(avoid_radius, picker)
-        return avoidance, avoidance.max_banned + spare_candidates
+        avoidance = NeighborhoodAvoidance(avoid_radius, picker, photo_of)
+        return avoidance, avoidance.max_banned * tiles_per_photo + spare_candidates
     if avoid_repeat_within > 0:
-        avoidance = CooldownAvoidance(avoid_repeat_within, picker)
+        avoidance = CooldownAvoidance(avoid_repeat_within, picker, photo_of)
         # Without variety, one more than the banned tiles is always enough.
         extra = spare_candidates if variety > 0 else 1
-        return avoidance, max(spare_candidates, avoidance.max_banned + extra)
+        return avoidance, max(spare_candidates, avoidance.max_banned * tiles_per_photo + extra)
     return NoAvoidance(picker), spare_candidates

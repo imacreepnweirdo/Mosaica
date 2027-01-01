@@ -22,6 +22,7 @@ class MosaicConfig:
 
     # photo mode only
     codebook_dir: Optional[str] = None
+    crops: int = 1  # the most tiles to cut from one photo; 1 = use each photo whole
     matcher: str = "color"  # "color", "embedding", or "hybrid" — which matching approach to use
     # hybrid matcher only, see matching/hybrid_matcher.py
     variance_threshold: Optional[float] = None  # None = set automatically from the two below
@@ -70,11 +71,13 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         # bigger tiles, which are made from the original photos, so they show
         # real detail. Each size has its own entry in the cache.
         cell_size = (config.tile_width, config.tile_height)
-        tiles = load_codebook(config.codebook_dir, *cell_size, config.cache_dir, config.use_cache)
-        drawn_tiles = tiles
+        codebook = load_codebook(config.codebook_dir, *cell_size, config.cache_dir, config.use_cache,
+                                 crops=config.crops)
+        drawn_tiles = codebook.tiles
         if config.output_tile_size != cell_size:
             drawn_tiles = load_codebook(config.codebook_dir, *config.output_tile_size,
-                                        config.cache_dir, config.use_cache, report=False)  # said it above
+                                        config.cache_dir, config.use_cache, report=False,  # said it above
+                                        crops=config.crops).tiles
 
         # folder_signature() changes automatically if the codebook folder's
         # contents change, so a stale feature cache never gets reused by
@@ -83,14 +86,16 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         use_feature_cache = config.use_cache and embedding_extractor is None
         signature = folder_signature(config.codebook_dir)
         embedding_cache_key = (f"embeddings_{signature}_{config.tile_width}x{config.tile_height}"
-                               f"_resnet18_{config.embedding_layer}_{config.embedding_input_size}px")
+                               f"_resnet18_{config.embedding_layer}_{config.embedding_input_size}px"
+                               f"_crops{config.crops}")
 
         if config.matcher in ("embedding", "hybrid") and embedding_extractor is None:
             from mosaica.matching.embedding_matcher import EmbeddingFeatureExtractor
             embedding_extractor = EmbeddingFeatureExtractor(config.embedding_layer, config.embedding_input_size)
 
         avoidance, lookahead_k = build_avoidance(
-            config.avoid_repeat_within, config.avoid_radius, config.variety, config.seed)
+            config.avoid_repeat_within, config.avoid_radius, config.variety, config.seed,
+            codebook.photo_of)
 
         if config.matcher == "color":
             from mosaica.matching.color_matcher import build_color_matcher
@@ -113,11 +118,11 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
             raise ValueError(f"Unknown matcher: {config.matcher!r} (expected 'color', 'embedding', or 'hybrid')")
 
         matcher.fit(
-            tiles,
+            codebook.tiles,
             cache_dir=config.cache_dir if (use_feature_cache and cache_key) else None,
             cache_key=cache_key,
         )
 
-        return PhotoTileRenderer(matcher, drawn_tiles, color_shift=config.color_shift)
+        return PhotoTileRenderer(matcher, drawn_tiles, config.color_shift, codebook.photo_of, codebook.photos)
 
     raise ValueError(f"Unknown mode: {config.mode!r} (expected 'color' or 'photo')")

@@ -8,9 +8,21 @@ Usage:
 
 import argparse
 
+from mosaica.codebook.crops import MAX_CROPS
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.photo import PhotoError
 from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, DEFAULT_MAX_OUTPUT_PIXELS, plan_output_size, run_mosaic
+
+
+def print_photo_use(counts):
+    """counts: (file name, times used) for every photo, most used first."""
+    cells = sum(count for _, count in counts)
+    unused = [name for name, count in counts if count == 0]
+    print(f"[photos] {len(counts) - len(unused)} of {len(counts)} photos used. Most used:")
+    for name, count in counts[:3]:
+        print(f"  {name}: {count} times ({100 * count / cells:.0f}% of the picture)")
+    if unused:
+        print(f"  never used: {', '.join(unused)}")
 
 
 def main():
@@ -30,6 +42,9 @@ def main():
 
     # photo mode only
     parser.add_argument("--codebook-dir", default=None, help="Folder of images to use as tiles (photo mode)")
+    parser.add_argument("--crops", type=int, default=MosaicConfig.crops, choices=range(1, MAX_CROPS + 1),
+                         help="photo mode: the most tiles to cut from one photo. 1 uses each photo whole; 7 adds "
+                              "up to 6 closer crops. All crops count as the same photo for repeats.")
     parser.add_argument("--matcher", choices=["color", "embedding", "hybrid"], default="color",
                          help="color: fast, mean-RGB. embedding: slower, CNN-based, texture-aware. "
                               "hybrid: routes each cell to color or embedding based on how textured it is.")
@@ -79,6 +94,7 @@ def main():
         enlargement=args.enlargement,
         output_tile_width=args.output_tile_width,
         codebook_dir=args.codebook_dir,
+        crops=args.crops,
         matcher=args.matcher,
         variance_threshold=args.variance_threshold,
         variance_percentile=args.variance_percentile,
@@ -108,6 +124,9 @@ def main():
         parser.error(f"the target photo {config.target_path} cannot be used: {error}")
     except ValueError as error:
         parser.error(str(error))
+
+    if hasattr(renderer, "photo_counts"):
+        print_photo_use(renderer.photo_counts())
 
     # If this run used the hybrid matcher, print routing stats so the
     # threshold can be tuned on the next run — e.g. if almost everything
