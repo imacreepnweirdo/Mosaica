@@ -39,6 +39,7 @@ class MosaicConfig:
     avoid_repeat_within: int = 6  # used when avoid_radius is 0: ban the last N tiles placed
     variety: float = 0.1  # 0.1 = choose randomly among tiles up to 10% worse than the best
     seed: int = 0  # for variety: same seed, same picture
+    fill_order: str = "rows"  # "rows": left to right, top to bottom. "random": shuffled, using the seed
     color_shift: float = 0.3  # 0 = untouched tiles, 1 = each tile takes on its cell's average color
     cache_dir: str = "cache"
     use_cache: bool = True
@@ -97,7 +98,7 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
 
         avoidance, lookahead_k = build_avoidance(
             config.avoid_repeat_within, config.avoid_radius, config.variety, config.seed,
-            codebook.photo_of)
+            codebook.photo_of, any_order=config.fill_order == "random")
 
         if config.matcher == "color":
             from mosaica.matching.color_matcher import build_color_matcher

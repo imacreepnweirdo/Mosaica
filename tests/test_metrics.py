@@ -6,7 +6,8 @@ Check the quality metrics on cases where the right answer is known.
 
 import numpy as np
 
-from mosaica.analysis.metrics import picture_scores, repeat_scores, tile_change
+from mosaica.analysis.metrics import (face_structure, picture_scores, repeat_pattern, repeat_scores, tile_change,
+                                       width_scores)
 from mosaica.core.color import rgb_to_lab
 
 
@@ -46,6 +47,41 @@ def test_repeat_scores():
     print("test_repeat_scores: OK")
 
 
+def test_repeat_pattern():
+    """Tiles that come back every 3 cells are a pattern, although none are near each other in a row."""
+    stripes = np.array([[(x + 5 * y) % 3 + 3 * y for x in range(24)] for y in range(12)])
+    assert repeat_pattern(stripes)["repeat_pattern"] == 100
+    shuffled = np.random.default_rng(0).integers(0, 50, (60, 60))
+    assert repeat_pattern(shuffled)["repeat_pattern"] < 5
+    assert repeat_pattern(np.arange(20).reshape(4, 5))["repeat_pattern"] == 0
+    print("test_repeat_pattern: OK")
+
+
+def test_width_scores_ignore_the_grid():
+    """The same picture at twice the size must get the same scores."""
+    rng = np.random.default_rng(0)
+    picture = np.kron(rng.integers(0, 256, (10, 10, 3)), np.ones((40, 40, 1)))
+    noisy = np.clip(picture + np.kron(rng.normal(0, 40, (100, 100, 3)), np.ones((4, 4, 1))), 0, 255)
+    bigger = np.ones((2, 2, 1))
+    small, big = width_scores(picture, noisy), width_scores(np.kron(picture, bigger), np.kron(noisy, bigger))
+    assert all(np.isclose(small[name], big[name], rtol=0.03) for name in small), (small, big)
+    same = width_scores(picture, picture)
+    assert same["wide_near"] == same["wide_far"] == 0 and same["wide_structure"] > 0.999
+    print("test_width_scores_ignore_the_grid: OK")
+
+
+def test_face_structure():
+    """Only damage inside the face box counts."""
+    picture = np.kron(np.random.default_rng(0).integers(0, 256, (20, 20, 3)), np.ones((10, 10, 1)))
+    box = (0.25, 0.25, 0.75, 0.75)
+    outside, inside = picture.copy(), picture.copy()
+    outside[:40] = 128
+    inside[80:120, 80:120] = 128
+    assert face_structure(picture, outside, box) > 0.999
+    assert face_structure(picture, inside, box) < 0.9
+    print("test_face_structure: OK")
+
+
 def test_tile_change():
     a = np.full((16, 16, 3), 100, dtype=np.uint8)
     assert tile_change(a, a)["tile_change"] == 0
@@ -57,5 +93,8 @@ if __name__ == "__main__":
     test_lab_reference_values()
     test_picture_scores()
     test_repeat_scores()
+    test_repeat_pattern()
+    test_width_scores_ignore_the_grid()
+    test_face_structure()
     test_tile_change()
     print("\nAll metric tests passed.")

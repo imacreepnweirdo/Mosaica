@@ -64,12 +64,18 @@ def test_codebook_remembers_photos(folder):
 def test_enough_candidates():
     """Ban as many photos as possible: there must still be an allowed tile to choose."""
     photo_of = [tile // 7 for tile in range(30 * 7)]
-    for options in ({"avoid_radius": 2}, {"avoid_repeat_within": 6}):
+    for options in ({"avoid_radius": 2}, {"avoid_radius": 2, "any_order": True}, {"avoid_repeat_within": 6}):
         avoidance, lookahead_k = build_avoidance(**options, photo_of=photo_of)
         assert lookahead_k > avoidance.max_banned * 7
         # Every cell wants the same tiles in the same order, the hardest case.
         ranked = list(range(lookahead_k))
-        grid = np.array([[photo_of[avoidance.choose(ranked, position=(x, y))] for x in range(12)] for y in range(8)])
+        positions = [(x, y) for y in range(8) for x in range(12)]
+        if "any_order" in options:
+            np.random.default_rng(0).shuffle(positions)
+            positions = [tuple(position) for position in positions]
+        grid = np.zeros((8, 12), dtype=int)
+        for x, y in positions:
+            grid[y, x] = photo_of[avoidance.choose(ranked, position=(x, y))]
         if "avoid_radius" in options:
             assert repeat_scores(grid)["repeat_near"] == 0
         else:
@@ -78,23 +84,28 @@ def test_enough_candidates():
 
 
 def test_repeats_and_counts_use_photos(folder):
-    """A whole mosaic with 20 photos and 7 crops: no photo near itself, whatever the batch size."""
-    photos = save_photos(os.path.join(folder, "photos"), 20)
+    """A whole mosaic with 30 photos and 7 crops: no photo near itself, whatever the batch size."""
+    photos = save_photos(os.path.join(folder, "photos"), 30)
     target = os.path.join(folder, "target.png")
     Image.linear_gradient("L").resize((320, 240)).convert("RGB").save(target)
-    config = MosaicConfig(mode="photo", target_path=target, output_path=os.path.join(folder, "out.png"),
-                          codebook_dir=photos, crops=7, cache_dir=os.path.join(folder, "cache"))
-    grids = []
-    for batch_size in (1, 7, 128):
-        renderer = build_renderer(config)
-        run_mosaic(target, config.output_path, renderer, 16, 16, batch_size=batch_size, progress=lambda *_: None)
-        grids.append(renderer.tile_grid())
-    assert np.array_equal(grids[0], grids[1]) and np.array_equal(grids[0], grids[2])
-    assert len(np.unique(grids[0])) > 20, "the closer crops should be used too"
-    assert repeat_scores(renderer.photo_grid())["repeat_near"] == 0
+    grids = {}
+    for fill_order in ("rows", "random"):
+        config = MosaicConfig(mode="photo", target_path=target, output_path=os.path.join(folder, "out.png"),
+                              codebook_dir=photos, crops=7, cache_dir=os.path.join(folder, "cache"),
+                              fill_order=fill_order)
+        for batch_size in (1, 7, 128):
+            renderer = build_renderer(config)
+            run_mosaic(target, config.output_path, renderer, 16, 16, batch_size=batch_size,
+                       progress=lambda *_: None, fill_order=fill_order)
+            grids[fill_order, batch_size] = renderer.tile_grid()
+        for batch_size in (1, 7):
+            assert np.array_equal(grids[fill_order, batch_size], grids[fill_order, 128]), (fill_order, batch_size)
+        assert len(np.unique(renderer.tile_grid())) > 30, "the closer crops should be used too"
+        assert repeat_scores(renderer.photo_grid())["repeat_near"] == 0, fill_order
 
-    counts = dict(renderer.photo_counts())
-    assert len(counts) == 20 and sum(counts.values()) == 20 * 15
+        counts = dict(renderer.photo_counts())
+        assert len(counts) == 30 and sum(counts.values()) == 20 * 15
+    assert not np.array_equal(grids["rows", 128], grids["random", 128])
     print("test_repeats_and_counts_use_photos: OK")
 
 

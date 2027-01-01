@@ -11,7 +11,9 @@ per cell. Renderers without render_batch() (ColorBlockRenderer) fall back to
 the simple per-cell path automatically; nothing about them needs to change.
 """
 
+import numpy as np
 from PIL import Image
+
 from mosaica.core import grid
 from mosaica.core.overlay import add_overlay
 from mosaica.core.photo import open_photo, photo_size
@@ -48,7 +50,8 @@ def plan_output_size(target_path, tile_width, tile_height, enlargement=1, output
 
 def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enlargement=1,
                batch_size=DEFAULT_BATCH_SIZE, output_tile_size=None,
-               max_output_pixels=DEFAULT_MAX_OUTPUT_PIXELS, progress=None, tiles_across=None, overlay=0.0):
+               max_output_pixels=DEFAULT_MAX_OUTPUT_PIXELS, progress=None, tiles_across=None, overlay=0.0,
+               fill_order="rows", seed=0):
     """
     tile_width, tile_height: size of one cell in the target.
     output_tile_size: (width, height) each cell is drawn at. Default: the cell size.
@@ -56,6 +59,7 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
     progress: optional function called as progress(cells_done, cells_total).
     tiles_across: scale the target so the mosaic is this many tiles wide.
     overlay: 0 to 0.3, how much of the target to blend over the finished mosaic.
+    fill_order: "rows", or "random" to choose tiles in an order shuffled with `seed`.
     """
     out_width, out_height = plan_output_size(
         target_path, tile_width, tile_height, enlargement, output_tile_size, max_output_pixels, tiles_across)
@@ -73,6 +77,10 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
 
     output = Image.new("RGB", (out_width, out_height))
     cells = list(grid.iter_cells(target.width, target.height, tile_width, tile_height))
+    if fill_order == "random":
+        cells = [cells[i] for i in np.random.default_rng(seed).permutation(len(cells))]
+    elif fill_order != "rows":
+        raise ValueError(f"Unknown fill order: {fill_order!r} (expected 'rows' or 'random')")
     progress = progress or print_progress
 
     # Written with ( ) instead of [ ]: cells are cropped only when asked for,

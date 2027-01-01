@@ -86,6 +86,8 @@ def main():
                          help="choose randomly among tiles up to this much worse than the best one "
                               "(0.25 = 25%%); 0 always takes the best")
     parser.add_argument("--seed", type=int, default=MosaicConfig.seed, help="seed for --variety")
+    parser.add_argument("--fill-order", choices=["rows", "random"], default=MosaicConfig.fill_order,
+                         help="order in which tiles are chosen. random breaks up rows of repeated tiles in plain areas.")
     parser.add_argument("--color-shift", type=float, default=MosaicConfig.color_shift,
                          help="0 to 1: recolor each tile this far towards its cell's average color")
     parser.add_argument("--cache-dir", default="cache")
@@ -122,6 +124,7 @@ def main():
         avoid_repeat_within=args.avoid_repeat_within,
         variety=args.variety,
         seed=args.seed,
+        fill_order=args.fill_order,
         color_shift=args.color_shift,
         cache_dir=args.cache_dir,
         use_cache=not args.no_cache,
@@ -136,7 +139,7 @@ def main():
         run_mosaic(config.target_path, config.output_path, renderer, config.tile_width, config.tile_height,
                    config.enlargement, batch_size=args.batch_size, output_tile_size=config.output_tile_size,
                    max_output_pixels=max_output_pixels, tiles_across=config.tiles_across,
-                   overlay=config.overlay)
+                   overlay=config.overlay, fill_order=config.fill_order, seed=config.seed)
     except PhotoError as error:  # tile photos with problems are skipped, so this is always the target
         parser.error(f"the target photo {config.target_path} cannot be used: {error}")
     except ValueError as error:

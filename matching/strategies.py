@@ -99,23 +99,29 @@ class NeighborhoodAvoidance(AvoidanceStrategy):
     Skip any photo already placed within `radius` cells, in any
     direction, including the rows above.
 
-    Cells are filled left to right, top to bottom, so with radius 2 the cells
-    already placed around the current one (X) are the ones marked #:
+    When cells are filled left to right, top to bottom, with radius 2 the
+    cells already placed around the current one (X) are the ones marked #:
 
         # # # # #
         # # # # #
         # # X . .
+
+    any_order: cells may be filled in any order, so all 24 cells around the
+    current one may have been placed already.
     """
 
-    def __init__(self, radius=2, picker=None, photo_of=None):
+    def __init__(self, radius=2, picker=None, photo_of=None, any_order=False):
         self.radius = radius
+        self.any_order = any_order
         self.photo_of = photo_of
         self.picker = picker or TilePicker()
         self.reset()
 
     @property
     def max_banned(self):
-        """The most photos that can be banned at once (12 for radius 2)."""
+        """The most photos that can be banned at once (12 for radius 2; 24 in any order)."""
+        if self.any_order:
+            return (2 * self.radius + 1) ** 2 - 1
         return self.radius * (2 * self.radius + 1) + self.radius
 
     def reset(self):
@@ -128,7 +134,7 @@ class NeighborhoodAvoidance(AvoidanceStrategy):
         column, row = position
 
         nearby = [(column + dx, row + dy)
-                  for dy in range(-self.radius, 1)
+                  for dy in range(-self.radius, self.radius + 1)
                   for dx in range(-self.radius, self.radius + 1)]
         banned = {self._placed[cell] for cell in nearby if cell in self._placed}
 
@@ -143,11 +149,12 @@ class NeighborhoodAvoidance(AvoidanceStrategy):
         return chosen
 
 
-def build_avoidance(avoid_repeat_within=6, avoid_radius=0, variety=0.0, seed=0, photo_of=None):
+def build_avoidance(avoid_repeat_within=6, avoid_radius=0, variety=0.0, seed=0, photo_of=None, any_order=False):
     """
     avoid_radius > 0: ban photos placed within that many cells in any direction.
     Otherwise avoid_repeat_within > 0: ban the last N photos placed.
     photo_of: which photo each tile was cut from; None if each is its own photo.
+    any_order: the cells will not be filled row by row.
 
     Returns (avoidance, lookahead_k). lookahead_k is how many candidate tiles
     the matcher must rank; it has to be larger than the number of tiles that
@@ -158,8 +165,10 @@ def build_avoidance(avoid_repeat_within=6, avoid_radius=0, variety=0.0, seed=0, 
     tiles_per_photo = max(Counter(photo_of).values()) if photo_of else 1
     picker = TilePicker(variety, seed)
 
+    if any_order and avoid_radius == 0:
+        raise ValueError("filling cells in random order needs an avoid radius of at least 1")
     if avoid_radius > 0:
-        avoidance = NeighborhoodAvoidance(avoid_radius, picker, photo_of)
+        avoidance = NeighborhoodAvoidance(avoid_radius, picker, photo_of, any_order)
         return avoidance, avoidance.max_banned * tiles_per_photo + spare_candidates
     if avoid_repeat_within > 0:
         avoidance = CooldownAvoidance(avoid_repeat_within, picker, photo_of)
