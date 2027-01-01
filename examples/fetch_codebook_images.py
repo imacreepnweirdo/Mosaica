@@ -1,32 +1,36 @@
 """
-Downloads a batch of freely-licensed photos from the Pexels API into a
-folder, for use as a mosaica codebook.
+Downloads freely-licensed photos from the official Pexels API into a folder.
 
 Setup:
     1. Get a free API key: https://www.pexels.com/api/
-    2. Either pass it directly with --api-key, or set it once as an
-       environment variable:
-         export PEXELS_API_KEY=your_key_here     (Linux/macOS/Git Bash)
-         setx PEXELS_API_KEY your_key_here         (Windows, permanent)
+    2. Put it in a file called .env (see .env.example), or set it as the
+       PEXELS_API_KEY environment variable.
 
 Usage:
+    # photos for a codebook, from one search
     python -m mosaica.examples.fetch_codebook_images --query "nature" --count 200 --out-dir photos
 
+    # the family test photos: many searches, listed in TEST_SEARCHES below
+    python -m mosaica.examples.fetch_codebook_images --test-photos
+
+    # particular photos, by the number in their Pexels page address
+    python -m mosaica.examples.fetch_codebook_images --ids 1128318 1128316 --label "family set" --out-dir photos
+
 Notes:
-    - Requires the `requests` package: pip install requests
-    - Re-running with the same --out-dir skips images already downloaded
-      (tracked by Pexels photo ID in the filename), so it's safe to resume
-      or top up an existing codebook later.
-    - Downloads the "large" size (~1280px wide) rather than the full
-      original — codebook tiles get resized down to a few dozen pixels
-      anyway (see codebook/loader.py), so full-resolution originals would
-      just waste bandwidth and disk space.
+    - Needs the packages `requests` and `python-dotenv`.
+    - manifest.json in the output folder says where every photo came from.
+    - Re-running skips photos that are already there, so it is safe to resume.
+    - Pexels allows 200 API requests an hour. One search is one request, and
+      downloading the pictures themselves does not count.
+    - These photos are for testing and demos, not for training a model.
 """
 
 import argparse
+import json
 import os
 import sys
 import time
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 import requests
@@ -34,7 +38,106 @@ import requests
 load_dotenv()
 
 PEXELS_SEARCH_URL = "https://api.pexels.com/v1/search"
+PEXELS_PHOTO_URL = "https://api.pexels.com/v1/photos/"
 PER_PAGE = 80  # Pexels' maximum results per request
+MAX_PAGES = 5  # give up on a search after this many pages
+MANIFEST_NAME = "manifest.json"
+TEST_PHOTOS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_photos")
+
+# (search term, landscape photos wanted, portrait photos wanted)
+PEOPLE_SEARCHES = [
+    ("family portrait", 8, 6),
+    ("parents with children", 6, 5),
+    ("grandparents with grandchildren", 6, 5),
+    ("siblings", 5, 5),
+    ("couple portrait", 5, 6),
+    ("wedding couple", 5, 5),
+    ("birthday party family", 6, 4),
+    ("graduation family", 4, 5),
+    ("group of friends", 7, 4),
+    ("baby", 4, 4),
+    ("family outdoors", 6, 4),
+    ("Bangladeshi family", 5, 4),
+    ("South Asian family", 5, 4),
+    ("Indian family", 4, 4),
+    ("Indian wedding", 3, 3),
+    ("Black family", 4, 4),
+    ("East Asian family", 3, 3),
+    ("family at home evening", 4, 2),
+    ("birthday candles dark", 3, 2),
+    ("smiling woman portrait", 0, 3),
+    ("elderly man portrait", 0, 3),
+]
+NO_PEOPLE_SEARCHES = [
+    ("empty living room", 3, 2),
+    ("garden flowers", 3, 2),
+    ("empty beach", 3, 2),
+    ("dog", 3, 2),
+    ("home cooked food", 3, 2),
+    ("mountain sunset", 3, 2),
+]
+
+
+class RateLimitReached(Exception):
+    """Pexels said we have asked too often (HTTP status 429)."""
+
+
+# --- talking to Pexels ---
+
+def call_api(api_key, url, params=None):
+    """One request to the Pexels API. The key is sent here and nowhere else."""
+    response = requests.get(url, headers={"Authorization": api_key}, params=params, timeout=30)
+    if response.status_code == 429:
+        raise RateLimitReached()
+    response.raise_for_status()
+    return response.json()
+
+
+def fetch_search_page(api_key, query, page, orientation=None):
+    params = {"query": query, "per_page": PER_PAGE, "page": page}
+    if orientation:
+        params["orientation"] = orientation  # "landscape", "portrait" or "square"
+    return call_api(api_key, PEXELS_SEARCH_URL, params)
+
+
+def download_image(url, dest_path):
+    """Save one picture. Needs no API key, so none is sent."""
+    if urlsplit(url).hostname != "images.pexels.com":
+        raise ValueError(f"not a Pexels picture address: {url}")
+    response = requests.get(url, timeout=30)
+    response.raise_for_status()
+    with open(dest_path, "wb") as f:
+        f.write(response.content)
+
+
+# --- the manifest: where each photo came from ---
+
+def load_manifest(out_dir):
+    """The manifest as a dictionary: photo id -> details."""
+    path = os.path.join(out_dir, MANIFEST_NAME)
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return {entry["id"]: entry for entry in json.load(f)}
+
+
+def save_manifest(out_dir, manifest):
+    with open(os.path.join(out_dir, MANIFEST_NAME), "w", encoding="utf-8") as f:
+        json.dump(list(manifest.values()), f, indent=1, ensure_ascii=False)
+
+
+def manifest_entry(photo, file_name, search_term, people):
+    return {
+        "id": photo["id"],
+        "file": file_name,
+        "search_term": search_term,
+        "people": people,  # was this a search for people? None = not known
+        "photographer": photo["photographer"],
+        "photographer_id": photo["photographer_id"],
+        "page_url": photo["url"],
+        "width": photo["width"],  # size of the original on Pexels; our copy is smaller
+        "height": photo["height"],
+    }
 
 
 def already_downloaded_ids(out_dir):
@@ -52,76 +155,109 @@ def already_downloaded_ids(out_dir):
     return ids
 
 
-def fetch_search_page(api_key, query, page):
-    response = requests.get(
-        PEXELS_SEARCH_URL,
-        headers={"Authorization": api_key},
-        params={"query": query, "per_page": PER_PAGE, "page": page},
-        timeout=30,
-    )
-    response.raise_for_status()
-    return response.json()
+# --- collecting photos ---
 
+class Collector:
+    """Downloads photos into one folder and keeps its manifest up to date."""
 
-def download_image(url, dest_path):
-    response = requests.get(url, timeout=30)
-    response.raise_for_status()
-    with open(dest_path, "wb") as f:
-        f.write(response.content)
+    def __init__(self, api_key, out_dir, size="large"):
+        """size: "large" is at most 940 x 650 pixels, "large2x" twice that."""
+        os.makedirs(out_dir, exist_ok=True)
+        self.api_key = api_key
+        self.out_dir = out_dir
+        self.size = size
+        self.manifest = load_manifest(out_dir)
+        self.have = already_downloaded_ids(out_dir)
 
+    def save_photo(self, photo, search_term, people=None):
+        """Download one photo. Returns False if we have it already or it failed."""
+        photo_id = photo["id"]
+        if photo_id in self.have:
+            return False
 
-def run(api_key, query, count, out_dir):
-    os.makedirs(out_dir, exist_ok=True)
+        file_name = f"pexels_{photo_id}.jpg"
+        try:
+            download_image(photo["src"][self.size], os.path.join(self.out_dir, file_name))
+        except (requests.RequestException, ValueError) as error:
+            print(f"  skipped {photo_id}: download failed ({error})")
+            return False
 
-    skip_ids = already_downloaded_ids(out_dir)
-    if skip_ids:
-        print(f"Found {len(skip_ids)} already-downloaded images in {out_dir}/, will skip those.")
+        self.have.add(photo_id)
+        self.manifest[photo_id] = manifest_entry(photo, file_name, search_term, people)
+        save_manifest(self.out_dir, self.manifest)
+        time.sleep(0.1)  # be polite rather than hammering the server
+        return True
 
-    downloaded = 0
-    page = 1
+    def search(self, query, count, orientation=None, people=None, max_per_photographer=None):
+        """
+        Download `count` new photos for one search term.
 
-    while downloaded < count:
-        data = fetch_search_page(api_key, query, page)
-        photos = data.get("photos", [])
+        max_per_photographer: one photographer often uploads a whole photo
+            shoot; this keeps a single shoot from filling the results.
+        """
+        saved = 0
+        per_photographer = {}
 
-        if not photos:
-            print("No more results from Pexels for this query.")
-            break
+        for page in range(1, MAX_PAGES + 1):
+            if saved >= count:
+                break
+            data = fetch_search_page(self.api_key, query, page, orientation)
 
-        for photo in photos:
-            if downloaded >= count:
+            for photo in data.get("photos", []):
+                if saved >= count:
+                    break
+                photographer = photo["photographer_id"]
+                used = per_photographer.get(photographer, 0)
+                if max_per_photographer is not None and used >= max_per_photographer:
+                    continue
+                if self.save_photo(photo, query, people):
+                    saved += 1
+                    per_photographer[photographer] = used + 1
+
+            if data.get("next_page") is None:
                 break
 
-            photo_id = photo["id"]
-            if photo_id in skip_ids:
-                continue
+        print(f"{query!r} {orientation or ''}: {saved} of {count} new photos", flush=True)
+        return saved
 
-            url = photo["src"]["large"]
-            dest_path = os.path.join(out_dir, f"pexels_{photo_id}.jpg")
+    def fetch_ids(self, photo_ids, label, people=None):
+        """Download particular photos. Each one costs one API request."""
+        saved = 0
+        for photo_id in photo_ids:
+            if photo_id not in self.have:
+                saved += self.save_photo(call_api(self.api_key, f"{PEXELS_PHOTO_URL}{photo_id}"), label, people)
+        print(f"{label!r}: {saved} new photos", flush=True)
+        return saved
 
-            try:
-                download_image(url, dest_path)
-                downloaded += 1
-                print(f"[{downloaded}/{count}] saved {dest_path}")
-            except requests.RequestException as e:
-                print(f"  skipped {photo_id}: download failed ({e})")
 
-            time.sleep(0.1)  # be polite to the API rather than hammering it
+def fetch_test_photos(collector):
+    """Run every test search that is not complete yet."""
+    done = {}  # (search term, orientation) -> photos we already have for it
+    for entry in collector.manifest.values():
+        orientation = "landscape" if entry["width"] >= entry["height"] else "portrait"
+        key = (entry["search_term"], orientation)
+        done[key] = done.get(key, 0) + 1
 
-        if data.get("next_page") is None:
-            break
-
-        page += 1
-
-    print(f"\nDone. {downloaded} new image(s) saved to {out_dir}/")
-    return downloaded
+    for searches, people in ((PEOPLE_SEARCHES, True), (NO_PEOPLE_SEARCHES, False)):
+        for term, landscape, portrait in searches:
+            for orientation, wanted in (("landscape", landscape), ("portrait", portrait)):
+                missing = wanted - done.get((term, orientation), 0)
+                if missing > 0:
+                    collector.search(term, missing, orientation, people, max_per_photographer=2)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--query", required=True, help="Search term, e.g. 'nature', 'city', 'faces'")
-    parser.add_argument("--count", type=int, default=100, help="How many images to download (default: 100)")
-    parser.add_argument("--out-dir", default="photos", help="Folder to save images into (default: photos/)")
+    what = parser.add_mutually_exclusive_group(required=True)
+    what.add_argument("--query", help="Search term, e.g. 'nature', 'city', 'faces'")
+    what.add_argument("--test-photos", action="store_true", help="Download the family test photos")
+    what.add_argument("--ids", type=int, nargs="+", help="Download these photo ids")
+    parser.add_argument("--count", type=int, default=100, help="With --query: how many images (default: 100)")
+    parser.add_argument("--label", default="chosen by id", help="With --ids: search term to note in the manifest")
+    parser.add_argument("--out-dir", default=None,
+                         help="Folder to save into (default: photos/, or examples/test_photos/ with --test-photos)")
+    parser.add_argument("--size", choices=["large", "large2x"], default=None,
+                         help="large: at most 940 x 650 pixels. large2x: twice that, the default for --test-photos")
     parser.add_argument("--api-key", default=os.environ.get("PEXELS_API_KEY"),
                          help="Pexels API key (or set the PEXELS_API_KEY environment variable)")
     args = parser.parse_args()
@@ -131,7 +267,24 @@ def main():
         print("Get a free key at: https://www.pexels.com/api/")
         sys.exit(1)
 
-    run(args.api_key, args.query, args.count, args.out_dir)
+    out_dir = args.out_dir or (TEST_PHOTOS_DIR if args.test_photos else "photos")
+    size = args.size or ("large2x" if args.test_photos else "large")
+    collector = Collector(args.api_key, out_dir, size)
+    before = len(collector.have)
+
+    try:
+        if args.test_photos:
+            fetch_test_photos(collector)
+        elif args.ids:
+            collector.fetch_ids(args.ids, args.label)
+        else:
+            collector.search(args.query, args.count)
+    except RateLimitReached:
+        # Everything saved so far is complete and in the manifest.
+        print("\nPexels says we have reached its request limit. Stopping here; "
+              "run the same command again in an hour to continue.")
+
+    print(f"\nDone. {len(collector.have) - before} new image(s), {len(collector.have)} in total in {out_dir}")
 
 
 if __name__ == "__main__":
