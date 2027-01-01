@@ -12,12 +12,12 @@ python -m mosaica.analysis.family_pictures   # one comparison picture per target
 | | color error near | structure | structure in faces | tile change | regular repeats |
 |---|---|---|---|---|---|
 | before: the old defaults | 14.3 | 0.629 | 0.859 | 6.2 | 25% |
-| the defaults now, without overlay | 8.3 | 0.802 | 0.922 | 7.0 | 12% |
-| the defaults now | 6.6 | 0.862 | 0.949 | 10.1 | 12% |
+| the defaults now, without overlay | 8.4 | 0.793 | 0.922 | 7.1 | 11% |
+| the defaults now | 6.7 | 0.854 | 0.949 | 10.2 | 11% |
 
 The defaults now are `--crops 7 --tiles-across 100 --fill-order random --color-shift 0.45 --overlay 0.2`. They were `--crops 1 --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0`.
 
-- **7 crops** lower color error (14.9 to 11.2 at 60 across) and need less recoloring. Some close crops show only a wall. Half heads are gone since the crops [keep clear of faces](#crops-that-do-not-cut-faces), which was measured later; the tables here are from before.
+- **7 crops** lower color error (14.9 to 11.2 at 60 across) and need less recoloring. Some close crops show only a wall. Half heads are gone since the crops [keep clear of faces](#crops-that-do-not-cut-faces). That was measured later: below, only rows with "face-safe crops" include it.
 - **The grid** matters most for faces. Without `--tiles-across` it depends on the photo's size: 54 to 117 tiles across here. So for the landscape groups, 80 across is coarser than before, and their faces score lower (0.82 to 0.76 and 0.83 to 0.75, without overlay).
 - **Random order** removes the stripes in plain areas. It costs a little color accuracy.
 - **Shift 0.6** scores better than 0.45 (color error 5.2 instead of 6.6), but turns people in the tiles visibly blue or pink where the customer has no photos of that color. From a distance the two look nearly the same.
@@ -36,7 +36,7 @@ Faces recognisable by eye, rated in shuffled order without knowing the setting. 
 
 So a face needs about **15 tiles** with overlay 0.2 and about **18** without. The same 24 faces (9 to 18 tiles) at overlay 0, 0.1, 0.2 and 0.3: 7, 8, 14 and 16 recognisable. A face structure below 0.90 was never recognisable, above 0.97 nearly always.
 
-Faces in the two big groups are 8 to 11% of the picture's width. They need 170 to 190 tiles across, or a photo cropped closer to the people.
+Faces in the two big groups are 8 to 11% of the picture's width. They need 170 to 190 tiles across, [smaller tiles on the faces](#smaller-tiles-on-small-faces), or a photo cropped closer to the people.
 
 ## Finding faces
 
@@ -102,6 +102,27 @@ The two big groups, where a face is 8 to 11% of the picture's width. With small 
 - **The join:** the small tiles lie in an oval around each head. A box was tried too, but its corners show as fine squares in the background. With the oval the change is hard to see from a normal distance, and visible from close by.
 - **The price:** photos in the small tiles are half as wide, 1.7 mm on a 16-inch-wide print. And there, "no repeats within 2 tiles" means 2 small tiles.
 
+## The grid from the faces, or always 100?
+
+`--tiles-across auto` against 100 tiles across, both with the other defaults. In each pair the first number is for 100, the second for auto. The last column is what looks better by eye (Claude's).
+
+| target | auto chooses | color error near | structure | structure in faces | looks better |
+|---|---|---|---|---|---|
+| old_man | 60 | 4.5, 6.1 | 0.861, 0.673 | 0.991, 0.985 | 100 |
+| woman_blue | 60 | 10.6, 12.0 | 0.844, 0.655 | 0.969, 0.967 | 100 |
+| baby | 60 | 5.4, 6.8 | 0.858, 0.682 | 0.979, 0.972 | 100 |
+| wedding_couple | 79 | 7.5, 7.9 | 0.836, 0.762 | 0.962, 0.947 | 100 |
+| couple_garlands | 71 | 8.8, 9.5 | 0.831, 0.722 | 0.943, 0.937 | 100 |
+| family_of_three | 120 | 5.1, 4.9 | 0.848, 0.891 | 0.954, 0.965 | auto, a little |
+| family_bench | 120 and small tiles | 5.5, 5.2 | 0.891, 0.926 | 0.897, 0.965 | auto, clearly |
+| graduation_group | 120 and small tiles | 6.2, 5.9 | 0.866, 0.905 | 0.894, 0.968 | auto, clearly |
+
+- **Auto is better for only three of the eight, so 100 stays the default.** The average hides this: structure in faces goes up from 0.949 to 0.963, but only because the two big groups gain so much.
+- In portraits and couples, auto makes the eyes, the mouth and everything around the face coarser. 16 tiles are about the least a face needs, not what looks best.
+- What the big tiles are good for: on a 16-inch-wide print, the photos in them are 5 to 7 mm wide instead of 4, so they are easier to see.
+- With a lower limit of 100 in place of 60, auto would choose 100 for the first five and the same as now for the groups.
+- The faces in family_of_three get 16 to 18 tiles, so no small ones, and are now harder to recognise than those in the bigger groups. The limit of 15 for small tiles may be too low; a higher one was not tried.
+
 ## All settings
 
 | setting | wide_near | wide_far | wide_structure | face_structure | tile_change | repeat_above | repeat_near | repeat_pattern | photos_used | top_photo |
@@ -163,6 +184,23 @@ The two big groups, where a face is 8 to 11% of the picture's width. With small 
 | crops 7, 100 across, shift 0.6, overlay 0, random order | 6.5 | 5.2 | 0.831 | 0.935 | 9.2 | 0.0 | 0.0 | 11.5 | 49.8 | 4.8 |
 | crops 7, 100 across, shift 0.6, overlay 0.1, random order | 5.9 | 4.7 | 0.858 | 0.947 | 10.2 | 0.0 | 0.0 | 11.5 | 49.8 | 4.8 |
 | crops 7, 100 across, shift 0.6, overlay 0.2, random order | 5.2 | 4.1 | 0.884 | 0.958 | 11.7 | 0.0 | 0.0 | 11.5 | 49.8 | 4.8 |
+| crops 7, 100 across, shift 0.45, overlay 0, random order, face-safe crops | 8.4 | 7.0 | 0.793 | 0.922 | 7.1 | 0.0 | 0.0 | 11.1 | 49.8 | 4.5 |
+| crops 7, 100 across, shift 0.45, overlay 0.2, random order, face-safe crops | 6.7 | 5.6 | 0.854 | 0.949 | 10.2 | 0.0 | 0.0 | 11.1 | 49.8 | 4.5 |
+| crops 7, grid from faces, shift 0.45, overlay 0, random order, face-safe crops, small tiles on faces | 9.1 | 7.0 | 0.700 | 0.944 | 7.0 | 0.0 | 1.1 | 11.0 | 49.6 | 4.5 |
+| crops 7, grid from faces, shift 0.45, overlay 0.2, random order, face-safe crops, small tiles on faces | 7.3 | 5.6 | 0.777 | 0.963 | 10.2 | 0.0 | 1.1 | 11.0 | 49.6 | 4.5 |
+
+Only family_bench and graduation_group:
+
+| setting | wide_near | wide_far | wide_structure | face_structure | tile_change | repeat_above | repeat_near | repeat_pattern | photos_used | top_photo |
+|---|---|---|---|---|---|---|---|---|---|---|
+| crops 7, 100 across, shift 0.45, overlay 0, random order, face-safe crops | 7.4 | 5.6 | 0.822 | 0.842 | 5.9 | 0.0 | 0.0 | 10.7 | 50.0 | 4.2 |
+| crops 7, 100 across, shift 0.45, overlay 0.2, random order, face-safe crops | 5.9 | 4.4 | 0.878 | 0.896 | 8.9 | 0.0 | 0.0 | 10.7 | 50.0 | 4.2 |
+| crops 7, 120 across, shift 0.45, overlay 0, random order, face-safe crops | 7.0 | 5.6 | 0.871 | 0.886 | 6.1 | 0.0 | 0.0 | 10.8 | 50.0 | 4.2 |
+| crops 7, 120 across, shift 0.45, overlay 0.2, random order, face-safe crops | 5.6 | 4.4 | 0.913 | 0.926 | 8.9 | 0.0 | 0.0 | 10.8 | 50.0 | 4.2 |
+| crops 7, 170 across, shift 0.45, overlay 0, random order, face-safe crops | 6.8 | 5.7 | 0.923 | 0.930 | 6.3 | 0.0 | 0.0 | 11.2 | 50.0 | 4.2 |
+| crops 7, 170 across, shift 0.45, overlay 0.2, random order, face-safe crops | 5.4 | 4.5 | 0.948 | 0.954 | 9.1 | 0.0 | 0.0 | 11.2 | 50.0 | 4.2 |
+| crops 7, grid from faces, shift 0.45, overlay 0, random order, face-safe crops, small tiles on faces | 7.0 | 5.6 | 0.875 | 0.949 | 6.1 | 0.0 | 4.2 | 10.4 | 50.0 | 4.1 |
+| crops 7, grid from faces, shift 0.45, overlay 0.2, random order, face-safe crops, small tiles on faces | 5.6 | 4.5 | 0.915 | 0.967 | 9.0 | 0.0 | 4.2 | 10.4 | 50.0 | 4.1 |
 
 Faces: 7 crops, shift 0.6, overlay 0. Width in tiles, then structure.
 

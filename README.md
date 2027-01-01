@@ -160,7 +160,7 @@ It needs the 201 photos in `examples/photos/`, which are not in the repository.
 The defaults are meant for a gift made from a few dozen family photos. They were chosen on eight portraits, couples and groups, each made from the same customer's 50 photos:
 
 - **7 crops per photo** give the matcher more colors to choose from. They do not cut through faces, if the [face detection](#face-detection) is installed.
-- **100 tiles across**, whatever the photo's size. A face needs to be about 15 tiles wide to be recognisable, so small faces in groups need a finer grid or a closer photo.
+- **100 tiles across**, whatever the photo's size. A face needs to be about 15 tiles wide to be recognisable, so for groups with small faces use `--tiles-across auto`.
 - **Random fill order** removes the stripes of repeated tiles in plain areas.
 - **Color shift 0.45 and overlay 0.2** make faces clearer. The cost is that every tile is tinted.
 
@@ -173,6 +173,8 @@ With `--tiles-across auto` the smallest important face becomes about 16 tiles wi
 ```
 
 If even the small tiles are too big for a face, a message says how much closer to crop the photo, or how many tiles a larger print would need.
+
+Auto is not the default. It made the three test groups clearer, but the five portraits and couples coarser, because a big face then gets fewer and bigger tiles. That only helps if the photos in the tiles should be easy to see.
 
 Measurements and tradeoffs: [docs/family_results.md](docs/family_results.md). For the looks from before, see [Usage](#usage).
 

@@ -15,7 +15,7 @@ import io
 import json
 import os
 from dataclasses import dataclass, replace
-from typing import Optional
+from typing import Union
 
 import numpy as np
 from PIL import Image
@@ -47,11 +47,12 @@ class Setting:
     was the default before these measurements, at 60 tiles across.
 
     across: None is how the grid was chosen back then, one tile for every 16
-        pixels, so it depends on how large the photo happens to be.
+        pixels, so it depends on how large the photo happens to be. "auto"
+        chooses it from the faces.
     """
 
     crops: int = 1
-    across: Optional[int] = 60
+    across: Union[int, str, None] = 60
     shift: float = 0.3
     overlay: float = 0.0
     fill_order: str = "rows"
@@ -59,11 +60,20 @@ class Setting:
     split: bool = False  # small tiles on small faces
 
     def __str__(self):
-        across = f"{self.across} across" if self.across else "grid from photo size"
+        across = {None: "grid from photo size", "auto": "grid from faces"}.get(self.across, f"{self.across} across")
         return (f"crops {self.crops}, {across}, shift {self.shift:g}, overlay {self.overlay:g}"
                 + (", random order" if self.fill_order == "random" else "")
                 + (", face-safe crops" if self.faces else "")
                 + (", small tiles on faces" if self.split else ""))
+
+
+# The defaults, and the same with the grid chosen from the faces
+HUNDRED = Setting(crops=7, across=100, shift=0.45, overlay=0.2, fill_order="random", faces=True)
+AUTO = replace(HUNDRED, across="auto", split=True)
+
+# In these targets auto puts small tiles on the faces. So they are also made without, and with a finer grid.
+SMALL_FACES = ("family_bench", "graduation_group")
+GRIDS_FOR_SMALL_FACES = [HUNDRED, replace(HUNDRED, across=120), replace(HUNDRED, across=170), AUTO]
 
 
 def all_settings():
@@ -85,6 +95,7 @@ def all_settings():
     settings += [Setting(crops=7, fill_order="random"), Setting(crops=7, across=80, fill_order="random")]
     settings += [Setting(7, across, shift, overlay, "random")
                  for across in (80, 100) for shift in (0.45, 0.6) for overlay in (0, 0.1, 0.2)]
+    settings += [replace(setting, overlay=overlay) for setting in (HUNDRED, AUTO) for overlay in (0, 0.2)]
     return settings
 
 
@@ -101,7 +112,7 @@ class Replay:
         return [self.tile_at[position] for position in positions]
 
 
-def make_mosaic(name, setting, tile_width=None, tile_at=None):
+def make_mosaic(name, setting, drawn_width=DRAWN_WIDTH, tile_at=None):
     """
     The real pipeline, without the overlay. Returns (mosaic, renderer).
 
@@ -110,12 +121,12 @@ def make_mosaic(name, setting, tile_width=None, tile_at=None):
     config = MosaicConfig(
         mode="photo", target_path=photo_path(FAMILY_TARGETS[name]),
         output_path=os.path.join(FAMILY_DIR, f"last_{name}.png"), tile_width=CELL, tile_height=CELL,
-        output_tile_width=tile_width or (DRAWN_WIDTH // setting.across if setting.across else CELL),
         tiles_across=setting.across, split_faces=setting.split, codebook_dir=customer_folder(name),
         cache_dir=CACHE_DIR,
         crops=setting.crops, use_faces=setting.faces, color_shift=setting.shift, fill_order=setting.fill_order,
         overlay=0)  # evaluate() adds it later, to score the same tiles with several overlays
-    config, _ = plan_grid(config)
+    config, _ = plan_grid(config)  # turns "auto" into a number
+    config.output_tile_width = drawn_width // config.tiles_across if config.tiles_across else CELL
     with contextlib.redirect_stdout(io.StringIO()):  # hide the progress messages
         renderer = build_renderer(config)
         if tile_at is not None:
@@ -190,9 +201,9 @@ def load_scores():
     return loaded
 
 
-def write_table(settings):
+def write_table(settings, names=tuple(FAMILY_TARGETS)):
     """Averages over the targets, as a markdown table."""
-    loaded = load_scores()
+    loaded = {name: results for name, results in load_scores().items() if name in names}
     lines = []
     for setting in settings:
         if not loaded or not all(str(setting) in results for results in loaded.values()):
@@ -228,11 +239,16 @@ def main():
     parser.add_argument("--table", action="store_true", help="only show the tables")
     args = parser.parse_args()
 
+    for_small_faces = [replace(setting, overlay=overlay) for setting in GRIDS_FOR_SMALL_FACES for overlay in (0, 0.2)]
     os.makedirs(SCORES_DIR, exist_ok=True)
     if not args.table:
         for name in args.targets:
             evaluate(name, all_settings())
+            if name in SMALL_FACES:
+                evaluate(name, for_small_faces)
     print(write_table(all_settings()))
+    print(f"\nOnly {' and '.join(SMALL_FACES)}:\n")
+    print(write_table(for_small_faces, SMALL_FACES))
     for overlay in (0, 0.2):
         print(f"\nFaces: 7 crops, shift 0.6, overlay {overlay:g}. Width in tiles, then structure.\n")
         print(write_face_table(overlay))

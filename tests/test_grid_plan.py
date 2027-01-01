@@ -89,7 +89,7 @@ def test_command_line(folder):
     assert tiles_across("--tiles-across", "auto", faces=None)[0] == 100, "without the face model"
 
     across, printed, looked = tiles_across("--tiles-across", "50", faces=[face(0.2)])
-    assert across == 50 and looked == 0 and "50 tiles across, as asked" in printed
+    assert across == 50 and looked == 0 and "50 tiles across, not chosen from the faces" in printed
     across, printed, looked = tiles_across("--tiles-across", "auto", "--no-faces", faces=[face(0.2)])
     assert across == 100 and looked == 0 and "faces were not looked for" in printed
 

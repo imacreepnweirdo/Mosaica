@@ -85,7 +85,7 @@ def plan_grid(config):
     Returns the config with tiles_across as a number and small_tile_areas
     filled in, and a list of messages that explain it to the customer.
 
-    A number of tiles that was asked for always stays.
+    A number of tiles always stays, the default too; only "auto" looks at the faces.
     """
     if config.tiles_across is None:
         return config, []
@@ -101,7 +101,7 @@ def plan_grid(config):
     if is_auto:
         across, decision = choose_tiles_across(faces)
     else:
-        across, decision = config.tiles_across, f"{config.tiles_across} tiles across, as asked"
+        across, decision = config.tiles_across, f"{config.tiles_across} tiles across, not chosen from the faces"
     areas, about_small_faces = choose_small_tiles(faces, across) if split_faces and faces else ((), [])
 
     on_a3, on_wide_print = tile_sizes_in_print(*size, across)
