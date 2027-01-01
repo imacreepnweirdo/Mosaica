@@ -22,7 +22,7 @@ register_heif_opener()
 # Raise this number whenever open_photo() starts returning different pixels, or
 # codebook/loader.py starts accepting different photos. It is part of every
 # cache name, so old cached tiles are then left unused.
-PHOTO_LOADING_VERSION = 3
+PHOTO_LOADING_VERSION = 4
 
 _SRGB = ImageCms.createProfile("sRGB")
 

@@ -29,10 +29,12 @@ def _resize_cover(image, width, height):
 
     if src_ratio > dst_ratio:
         new_height = height
-        new_width = int(height * src_ratio)
+        new_width = max(width, int(height * src_ratio))
     else:
         new_width = width
-        new_height = int(width / src_ratio)
+        new_height = max(height, int(width / src_ratio))
+    # max(): int() rounds down, and for a 9 x 14 tile 8.9999 became 8. The tile
+    # was then one pixel too narrow, and the gap was left black.
 
     resized = image.resize((new_width, new_height), Image.LANCZOS)
 

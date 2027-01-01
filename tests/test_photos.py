@@ -164,6 +164,16 @@ def test_bad_photos_are_reported(folder):
     print("test_bad_photos_are_reported: OK")
 
 
+def test_no_black_edges(folder):
+    """A white photo must fill the whole tile, whatever the tile's shape."""
+    for width, height in [(9, 14), (14, 9), (16, 16), (48, 33), (7, 31)]:
+        photo = Image.new("RGB", (width * 20, height * 20), "white")
+        tile = loader._resize_cover(photo, width, height)
+        assert tile.size == (width, height)
+        assert tile.getextrema() == ((255, 255),) * 3, (width, height)
+    print("test_no_black_edges: OK")
+
+
 def test_batch_size_with_phone_photos(folder):
     """Phone photos as tiles and as target: the result must not depend on --batch-size."""
     photos = os.path.join(folder, "photos")
@@ -184,7 +194,7 @@ def test_batch_size_with_phone_photos(folder):
 
 
 TESTS = [test_all_orientations, test_planned_size_matches_result, test_color_profile, test_heic,
-         test_unreadable_photo, test_old_cache_is_not_used, test_bad_photos_are_reported,
+         test_unreadable_photo, test_old_cache_is_not_used, test_bad_photos_are_reported, test_no_black_edges,
          test_batch_size_with_phone_photos]
 
 if __name__ == "__main__":
