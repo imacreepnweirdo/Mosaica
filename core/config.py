@@ -34,6 +34,7 @@ class MosaicConfig:
     codebook_dir: Optional[str] = None
     crops: int = 7  # the most tiles to cut from one photo; 1 = use each photo whole
     photo_list: Optional[str] = None  # JSON file with the photos in order; starred ones are drawn large
+    soft_order: float = 0.0  # 0 to 1: how strongly early photos go to the left and late ones to the right
     every_photo: bool = True  # use each photo at least once, even if it never fits best
     use_faces: bool = True  # find the faces: no tile cuts through one, and "auto" can choose the grid
     matcher: str = "color"  # "color", "embedding", or "hybrid" — which matching approach to use
@@ -135,6 +136,11 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
             codebook.photo_of, any_order=config.fill_order == "random" or bool(starred and config.avoid_radius),
             small_tiles=bool(config.small_tile_areas))
 
+        soft_order = None
+        if config.soft_order > 0:
+            from mosaica.matching.soft_order import SoftOrder
+            soft_order = SoftOrder(config.soft_order, order.photos, codebook.photo_of)
+
         if config.matcher == "color":
             from mosaica.matching.color_matcher import build_color_matcher
             matcher = build_color_matcher(avoidance, lookahead_k, config.color_space)
@@ -155,6 +161,7 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         else:
             raise ValueError(f"Unknown matcher: {config.matcher!r} (expected 'color', 'embedding', or 'hybrid')")
 
+        matcher.set_soft_order(soft_order)
         matcher.fit(
             codebook.tiles,
             cache_dir=config.cache_dir if (use_feature_cache and cache_key) else None,
@@ -162,6 +169,6 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         )
 
         return PhotoTileRenderer(matcher, drawn_tiles, config.color_shift, codebook.photo_of, codebook.photos,
-                                 starred, order.photos if config.every_photo else None)
+                                 starred, order.photos if config.every_photo else None, soft_order)
 
     raise ValueError(f"Unknown mode: {config.mode!r} (expected 'color' or 'photo')")

@@ -58,18 +58,27 @@ class Setting:
     fill_order: str = "rows"
     faces: bool = False  # crops that do not cut through faces
     split: bool = False  # small tiles on small faces
+    every_photo: bool = False  # use each photo at least once
+    soft_order: float = 0.0  # early photos to the left, late ones to the right
 
     def __str__(self):
         across = {None: "grid from photo size", "auto": "grid from faces"}.get(self.across, f"{self.across} across")
         return (f"crops {self.crops}, {across}, shift {self.shift:g}, overlay {self.overlay:g}"
                 + (", random order" if self.fill_order == "random" else "")
                 + (", face-safe crops" if self.faces else "")
-                + (", small tiles on faces" if self.split else ""))
+                + (", small tiles on faces" if self.split else "")
+                + (", every photo" if self.every_photo else "")
+                + (f", soft order {self.soft_order:g}" if self.soft_order else ""))
 
 
 # The defaults, and the same with the grid chosen from the faces
 HUNDRED = Setting(crops=7, across=100, shift=0.45, overlay=0.2, fill_order="random", faces=True)
 AUTO = replace(HUNDRED, across="auto", split=True)
+
+# Using every photo, and the soft order at three strengths. Measured on three targets only.
+EVERY_PHOTO = replace(AUTO, every_photo=True)
+SOFT_ORDERS = [replace(EVERY_PHOTO, soft_order=strength) for strength in (0.25, 0.5, 1)]
+TARGETS_FOR_ORDER = ("old_man", "wedding_couple", "family_of_three")
 
 # In these targets auto puts small tiles on the faces. So they are also made without, and with a finer grid.
 SMALL_FACES = ("family_bench", "graduation_group")
@@ -124,6 +133,7 @@ def make_mosaic(name, setting, drawn_width=DRAWN_WIDTH, tile_at=None):
         tiles_across=setting.across, split_faces=setting.split, codebook_dir=customer_folder(name),
         cache_dir=CACHE_DIR,
         crops=setting.crops, use_faces=setting.faces, color_shift=setting.shift, fill_order=setting.fill_order,
+        every_photo=setting.every_photo, soft_order=setting.soft_order,
         overlay=0)  # evaluate() adds it later, to score the same tiles with several overlays
     config, _ = plan_grid(config)  # turns "auto" into a number
     config.output_tile_width = drawn_width // config.tiles_across if config.tiles_across else CELL
@@ -156,6 +166,11 @@ def score(mosaic, renderer, photo, boxes):
         photos = photos[::2, ::2]  # one number per cell: a cell with four small tiles counts as its first one
     scores.update(repeat_scores(photos))
     scores.update(repeat_pattern(photos))
+    # How well do the columns follow the order of the photos? 0 = not at all, 1 = perfectly.
+    order = renderer.photo_order or sorted(range(len(renderer.photos)))
+    place = np.argsort(order)[photos]
+    columns = np.broadcast_to(np.arange(photos.shape[1]), photos.shape)
+    scores["follows_order"] = float(np.corrcoef(place.ravel(), columns.ravel())[0, 1])
     counts = [count for _, count in renderer.photo_counts()]
     scores["photos_used"] = sum(count > 0 for count in counts)
     scores["top_photo"] = 100 * counts[0] / sum(counts)
@@ -170,11 +185,12 @@ def evaluate(name, settings):
             results = json.load(f)
     photo = open_photo(photo_path(FAMILY_TARGETS[name]))
 
-    chosen = {}  # (crops, across, fill order, faces, split) -> tiles, to match only once per grid
+    chosen = {}  # (crops, across, fill order, faces, ...) -> tiles, to match only once per grid
     for setting in settings:
         if str(setting) in results or setting.overlay != 0:
             continue
-        grid = (setting.crops, setting.across, setting.fill_order, setting.faces, setting.split)
+        grid = (setting.crops, setting.across, setting.fill_order, setting.faces, setting.split,
+                setting.every_photo, setting.soft_order)
         mosaic, renderer = make_mosaic(name, setting, tile_at=chosen.get(grid))
         chosen[grid] = renderer.tile_at
         # Without a fixed grid, leftover pixels at the edges are not in the mosaic.

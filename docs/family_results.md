@@ -124,6 +124,35 @@ The two big groups, where a face is 8 to 11% of the picture's width. With small 
 - Auto is the default all the same, with its limits of 60 and 120: the owner's choice, knowing these results. With a lower limit of 100, it would choose 100 for the first five and the same as now for the groups.
 - The faces in family_of_three get 16 to 18 tiles, so no small ones, and are now harder to recognise than those in the bigger groups. The limit of 15 for small tiles may be too low; a higher one was not tried.
 
+## Every photo, and the soft order
+
+Averages over three targets only (old_man, wedding_couple, family_of_three), with the defaults and the customer's 50 photos. "Follows the order" is the correlation between a tile's column and its photo's place in the order: 0 is not at all, 1 is perfectly.
+
+| setting | photos used | color error near | color error far | structure | structure in faces | tile change | follows the order |
+|---|---|---|---|---|---|---|---|
+| without `--every-photo` | 49.0 | 6.3 | 4.7 | 0.776 | 0.966 | 9.0 | 0.0 |
+| every photo (default) | 50.0 | 6.3 | 4.7 | 0.776 | 0.966 | 9.0 | 0.0 |
+| `--soft-order 0.25` | 50.0 | 6.4 | 4.9 | 0.769 | 0.966 | 9.2 | 0.2 |
+| `--soft-order 0.5` | 50.0 | 6.7 | 5.2 | 0.761 | 0.964 | 9.6 | 0.5 |
+| `--soft-order 1` | 50.0 | 7.4 | 5.9 | 0.751 | 0.962 | 10.4 | 0.7 |
+
+- **Using every photo is free here**, because only about one photo was missing and it changes one tile. With many unused photos it would cost more.
+- **The soft order has a price at every strength.** At 0.5 it is small in the faces, but the color error far away grows by about a tenth. It stays off by default.
+
+## Copies of one photo
+
+Photos are compared as 64 x 64 pictures, on 42 test photos that were saved again at five sizes, and on every pair of the test photos:
+
+| pair | biggest difference | average difference |
+|---|---|---|
+| saved again at 1600 pixels | up to 8 | up to 0.8 |
+| saved again at 800 pixels | up to 14 | up to 1.7 |
+| saved again at 480 pixels | up to 19 | up to 3.1 |
+| saved again at 320 pixels | up to 31 | up to 4.6 |
+| two different photos | 127 and more | 19 and more |
+
+Two photos count as one below 20 and 4. So some 320 pixel copies are missed. In the three same-family sets no two shots were merged.
+
 ## All settings
 
 | setting | wide_near | wide_far | wide_structure | face_structure | tile_change | repeat_above | repeat_near | repeat_pattern | photos_used | top_photo |

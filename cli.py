@@ -71,6 +71,9 @@ def main(arguments=None):
                          "drawn large, over 3 x 3 cells, in that order.")
     parser.add_argument("--numbered-preview", help="with --photo-list: also save a small copy of the mosaic here, "
                          "with numbers on the large photos")
+    parser.add_argument("--soft-order", type=float, default=MosaicConfig.soft_order,
+                        help="photo mode: 0 to 1, how strongly early photos go to the left and late ones to the right. "
+                             "Costs quality.")
     parser.add_argument("--every-photo", action=argparse.BooleanOptionalAction, default=MosaicConfig.every_photo,
                         help="photo mode: use every photo at least once, even if its colors never fit best")
     parser.add_argument("--crops", type=int, default=MosaicConfig.crops, choices=range(1, MAX_CROPS + 1),
@@ -136,6 +139,8 @@ def main(arguments=None):
         parser.error("--split-faces does not work with --no-faces or --tiles-across 0")
     if args.photo_list and not is_photo or args.numbered_preview and not args.photo_list:
         parser.error("--photo-list needs --mode photo, and --numbered-preview needs --photo-list")
+    if not 0 <= args.soft_order <= 1:
+        parser.error("--soft-order must be from 0 to 1")
     if not 0 <= args.overlay <= MAX_OVERLAY:
         parser.error(f"--overlay must be between 0 and {MAX_OVERLAY}")
 
@@ -155,6 +160,7 @@ def main(arguments=None):
         use_faces=not args.no_faces,
         photo_list=args.photo_list,
         every_photo=args.every_photo,
+        soft_order=args.soft_order,
         matcher=args.matcher,
         variance_threshold=args.variance_threshold,
         variance_percentile=args.variance_percentile,

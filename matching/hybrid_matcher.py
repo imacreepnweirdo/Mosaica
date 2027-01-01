@@ -70,6 +70,10 @@ class HybridMatcher:
     def avoidance(self):
         return self.color_matcher.avoidance
 
+    def set_soft_order(self, soft_order):
+        self.color_matcher.set_soft_order(soft_order)
+        self.embedding_matcher.set_soft_order(soft_order)
+
     def fit(self, tiles, cache_dir=None, cache_key=None):
         # Color matching is cheap -- no caching needed.
         self.color_matcher.fit(tiles)
@@ -123,7 +127,8 @@ class HybridMatcher:
         rankings = [None] * len(region_images)
         for matcher, cell_numbers in ((self.color_matcher, color_cells),
                                       (self.embedding_matcher, embedding_cells)):
-            ranked = matcher.rank_batch([region_images[i] for i in cell_numbers])
+            ranked = matcher.rank_batch([region_images[i] for i in cell_numbers],
+                                        positions and [positions[i] for i in cell_numbers])
             for i, ranking in zip(cell_numbers, ranked):
                 rankings[i] = ranking
 

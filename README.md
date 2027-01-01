@@ -68,7 +68,8 @@ target image
 mosaica/
   core/       grid.py, pipeline.py, color.py (RGB → Lab), config.py (options → Renderer factory),
               photo.py (the one place photos are opened), overlay.py
-  codebook/   scanner.py, cache.py, loader.py, crops.py (several tiles from one photo)
+  codebook/   scanner.py, cache.py, loader.py, crops.py (several tiles from one photo),
+              copies.py (photos that were saved again), order.py (order and stars of the photos)
   matching/   base.py (interfaces + NearestNeighborMatcher), color_matcher.py, embedding_matcher.py,
               hybrid_matcher.py, strategies.py
   rendering/  base.py, color_block.py, photo_tile.py
@@ -315,6 +316,7 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 | `--crops` | 7 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |
 | `--photo-list` | none | JSON file with the photos in order; starred ones are drawn large (see [Order and large photos](#order-and-large-photos)) |
 | `--numbered-preview` | none | with `--photo-list`: also save a small copy with numbers on the large photos |
+| `--soft-order` | 0 | 0 to 1: how strongly early photos go to the left and late ones to the right; costs quality |
 | `--every-photo`, `--no-every-photo` | on | use every photo at least once, even if its colors never fit best |
 | `--no-faces` | off | do not look for faces, so tiles can cut through them, and `--tiles-across auto` cannot use them |
 | `--matcher` | color | `color`, `embedding` or `hybrid` |
@@ -411,6 +413,8 @@ python -m mosaica.tests.test_metrics    # quality scores on cases with known ans
 python -m mosaica.tests.test_web        # web demo
 python -m mosaica.tests.test_order      # order from a list, dates or names
 python -m mosaica.tests.test_copies     # photos that were saved again count as one
+python -m mosaica.tests.test_every_photo    # each photo is used, and what happens with too many
+python -m mosaica.tests.test_soft_order     # early photos to the left, late ones to the right
 python -m mosaica.tests.test_large_photos   # starred photos: places, drawing, tiles around them
 python -m mosaica.tests.test_photos     # rotation, color profiles, HEIC, bad files, old caches
 python -m mosaica.tests.test_faces      # face detection, on drawn faces

@@ -20,7 +20,7 @@ def mean_color(image):
 
 class PhotoTileRenderer(Renderer):
     def __init__(self, matcher, tiles, color_shift=0.0, photo_of=None, photos=None, starred=(),
-                 photo_order=None):
+                 photo_order=None, soft_order=None):
         """
         matcher: a fitted matcher (matcher.fit(tiles) already called)
         tiles: the photos to draw, in the same order the matcher was fit on.
@@ -34,6 +34,7 @@ class PhotoTileRenderer(Renderer):
         starred: (photo number, picture) of each photo to draw over 3 x 3 cells, in order.
         photo_order: photo numbers, first one first. Then every photo is used at least once,
             or the first ones if there are too many. None = unused photos stay unused.
+        soft_order: the matcher's SoftOrder, if it has one.
         """
         self.matcher = matcher
         self.tiles = tiles
@@ -44,12 +45,15 @@ class PhotoTileRenderer(Renderer):
 
         self.starred = starred
         self.photo_order = photo_order
+        self.soft_order = soft_order
         self.large_photos = []  # where they went: a list of LargePhoto, in reading order
 
         self._tile_means = [mean_color(tile) for tile in tiles]
 
     def plan_layout(self, cell_colors, on_face):
         self._cell_colors, self._on_face = cell_colors, on_face
+        if self.soft_order:
+            self.soft_order.columns = on_face.shape[1]
         places = choose_places([picture for _, picture in self.starred], cell_colors, on_face)
         self.large_photos = [LargePhoto(photo, *place, picture)
                              for (photo, picture), place in zip(self.starred, places) if place]
@@ -107,6 +111,8 @@ class PhotoTileRenderer(Renderer):
             crops = np.flatnonzero(photo_of == photo)
             errors = np.linalg.norm(tile_colors[crops][:, None] - wanted, axis=2)  # [crop, cell]
             harm = errors.min(axis=0) - error_now
+            if self.soft_order:
+                harm += self.soft_order.penalty(crops[0], np.array([cell[0] for cell in cells]), errors.mean())
             harm[uses[photo_of[tiles]] < 2] = np.inf
             best = int(harm.argmin())
             if harm[best] == np.inf:

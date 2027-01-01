@@ -82,6 +82,7 @@ class NearestNeighborMatcher:
         self.feature_extractor = feature_extractor
         self.avoidance = avoidance
         self.lookahead_k = lookahead_k
+        self.soft_order = None  # a SoftOrder from soft_order.py, if wanted
         self._tree = None
         self._n_tiles = 0
 
@@ -111,10 +112,15 @@ class NearestNeighborMatcher:
         self._n_tiles = len(tiles)
         self.avoidance.reset()
 
-    def rank_batch(self, region_images):
+    def set_soft_order(self, soft_order):
+        self.soft_order = soft_order
+
+    def rank_batch(self, region_images, positions=None):
         """
         For each image, its closest tiles: a pair (tile indices, distances),
         both ordered best match first.
+
+        positions: (column, row) of each image, only needed for the soft order.
 
         Has no memory: each image's ranking depends on that image alone, so
         any number of images can be ranked together. That is much faster for
@@ -128,7 +134,19 @@ class NearestNeighborMatcher:
 
         k = min(self.lookahead_k, self._n_tiles)
         features = self.feature_extractor.extract_batch(region_images)
-        distances, candidate_idxs = self._tree.query(features, k=k)
+        if self.soft_order and positions is not None:
+            # The order can move any tile to the front, so look at all of them, not only at the k closest.
+            distances, candidate_idxs = self._tree.query(features, k=self._n_tiles)
+            distances = np.reshape(distances, (len(region_images), self._n_tiles))
+            candidate_idxs = np.reshape(candidate_idxs, distances.shape)
+            columns = np.array([[position[0]] for position in positions])
+            distances = distances + self.soft_order.penalty(
+                candidate_idxs, columns, distances.mean(axis=1, keepdims=True))
+            best = np.argsort(distances, axis=1, kind="stable")[:, :k]
+            distances = np.take_along_axis(distances, best, axis=1)
+            candidate_idxs = np.take_along_axis(candidate_idxs, best, axis=1)
+        else:
+            distances, candidate_idxs = self._tree.query(features, k=k)
 
         # With k == 1 scipy drops the second dimension; put it back.
         shape = (len(region_images), k)
@@ -148,7 +166,7 @@ class NearestNeighborMatcher:
         Ranking is done for all images at once. Choosing remembers earlier
         picks, so it still runs one image at a time, in order.
         """
-        return choose_in_order(self.avoidance, self.rank_batch(region_images), positions)
+        return choose_in_order(self.avoidance, self.rank_batch(region_images, positions), positions)
 
 
 def choose_in_order(avoidance, rankings, positions=None):
