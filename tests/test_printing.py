@@ -20,7 +20,7 @@ from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.pipeline import run_config
 from mosaica.faces.detector import Face
 from mosaica.printing import export, real_test
-from mosaica.printing.export import PrintOptions, check_size, finish_print, prepare_print
+from mosaica.printing.export import PrintOptions, check_size, finish_print, prepare_preview, prepare_print
 from mosaica.printing.files import save_pdf, save_png
 from mosaica.printing.layout import crop_preview, paper_size, plan_print
 from mosaica.tests.test_crops import colorful_photo, save_photos
@@ -164,6 +164,24 @@ def test_prints(folder):
     return photos, target
 
 
+def test_preview(folder, photos, target):
+    """The small preview has the same tiles and starred photos in the same places as the print."""
+    made = []
+    for prepare in (prepare_preview, prepare_print):
+        config = MosaicConfig("photo", target, os.path.join(folder, "print.png"), codebook_dir=photos,
+                              photo_list=os.path.join(folder, "photos.json"), use_cache=False, tiles_across=40)
+        with contextlib.redirect_stdout(io.StringIO()):
+            config, photo, _ = prepare(config, PrintOptions("200x300mm", bleed=3, dpi=150))
+            renderer = build_renderer(config)
+            run_config(config, renderer, photo=photo, save=False)
+        places = [(large.photo, large.column, large.row, large.size) for large in renderer.large_photos]
+        made.append((renderer.tile_at, places))
+        if prepare is prepare_preview:
+            assert config.output_tile_size == (16, 16), "no other tiles have to be cut for it"
+    assert made[0] == made[1] and len(made[0][1]) == 2
+    print("test_preview: OK")
+
+
 def test_command_line(folder, photos, target):
     out = os.path.join(folder, "cli.png")
     common = ["--mode", "photo", "--target", target, "--output", out, "--codebook-dir", photos, "--no-cache",
@@ -217,6 +235,7 @@ if __name__ == "__main__":
         test_files(folder)
         photos, target = test_prints(folder)
         print("test_prints: OK")
+        test_preview(folder, photos, target)
         test_command_line(folder, photos, target)
         for name in ("print.png", "print.pdf", "print_crop.jpg", "a.png", "a.pdf"):
             os.remove(os.path.join(folder, name))

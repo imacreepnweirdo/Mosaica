@@ -72,7 +72,7 @@ def check_size(page_pixels, dpi, free):
     problem = f"this print has {width} x {height} = {width * height / 1e6:.0f} million pixels. "
     if max(width, height) > LONGEST_JPEG_SIDE:
         raise ValueError(problem + "That is too long for a picture file. Use a lower --dpi or a smaller paper")
-    problem += f"Making it needs about {needed / 1e9:.1f} GB of free memory, and {free / 1e9:.1f} GB is free. "
+    problem += f"Making it needs about {needed / 1e9:.2f} GB of free memory, and only {free / 1e9:.2f} GB is free now. "
     possible = int(dpi * (max(free - OTHER_BYTES, 0) / (needed - OTHER_BYTES)) ** 0.5) // 10 * 10
     if possible >= ENOUGH_DPI:
         raise ValueError(problem + f"Use --dpi {possible} or less, a smaller paper, or close other programs")
