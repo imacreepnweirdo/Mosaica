@@ -71,8 +71,8 @@ mosaica/
   codebook/   scanner.py, cache.py, loader.py, crops.py (several tiles from one photo),
               copies.py (photos that were saved again), order.py (order and stars of the photos)
   matching/   base.py (interfaces + NearestNeighborMatcher), color_matcher.py, embedding_matcher.py,
-              hybrid_matcher.py, strategies.py
-  rendering/  base.py, color_block.py, photo_tile.py
+              hybrid_matcher.py, strategies.py, soft_order.py (early photos to the left)
+  rendering/  base.py, color_block.py, photo_tile.py, large_photos.py (starred photos over 3 x 3 cells)
   faces/      detector.py (finds faces), grid_plan.py (chooses the grid and the small tiles),
               fetch_model.py (downloads the model once)
   models/     pretrained_embedding.py (ResNet-18 feature extractor)
@@ -85,7 +85,8 @@ mosaica/
   cli.py      argparse entry point
   tests/      test_smoke.py, test_batching.py, test_options.py, test_crops.py, test_metrics.py,
               test_web.py, test_photos.py, test_faces.py, test_grid_plan.py, test_small_tiles.py,
-              test_fetch.py, test_family_targets.py
+              test_order.py, test_copies.py, test_large_photos.py, test_every_photo.py,
+              test_soft_order.py, test_fetch.py, test_family_targets.py
 ```
 
 ## Status
@@ -196,7 +197,7 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 
 Each starred photo is drawn over 3 x 3 cells from its original file, centered on its faces, with its real colors and no overlay. The large photos go in reading order, in lines from left to right and top to bottom, where their colors fit best. They never cover a face in the target and stay 2 cells away from the edges and 3 from each other. If not all of them fit, the run says which ones stay normal tiles. `--numbered-preview` saves a separate small picture that shows where each one went.
 
-**Every photo appears at least once**, and a large one counts. Photos that never fit best are added where they change the colors least, but not on a face in the target. If there are more photos than room, the run says so before it starts drawing, leaves out the last ones in the order, and tells how many tiles across would be enough.
+**Every photo appears at least once**, and a large one counts. Photos that never fit best are added as a whole, not as a close crop, where they change the colors least, but not on a face in the target. If there are more photos than room, the run says so before it starts drawing, leaves out the last ones in the order, and tells how many tiles across would be enough.
 
 Without a list, photos are ordered by the date they were taken, then by file name, with 2 before 10. The run says which way was used.
 

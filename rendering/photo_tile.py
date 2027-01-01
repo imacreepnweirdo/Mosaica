@@ -86,6 +86,8 @@ class PhotoTileRenderer(Renderer):
         Never a cell on a face, and never the only use of another photo. If there
         are not more photos than cells away from the faces, there always is such a
         cell: otherwise each of those cells would have a different photo already.
+        It is shown with its first crop, the whole photo with its faces. A close crop of
+        a sleeve may have a better color, but nobody would recognise the photo.
         An unused photo is nowhere else, so it cannot repeat near itself.
         """
         if self.photo_order is None:
@@ -108,18 +110,18 @@ class PhotoTileRenderer(Renderer):
 
         changed = []
         for photo in unused:
-            crops = np.flatnonzero(photo_of == photo)
-            errors = np.linalg.norm(tile_colors[crops][:, None] - wanted, axis=2)  # [crop, cell]
-            harm = errors.min(axis=0) - error_now
+            whole_photo = self.photo_of.index(photo)
+            errors = np.linalg.norm(tile_colors[whole_photo] - wanted, axis=1)
+            harm = errors - error_now
             if self.soft_order:
-                harm += self.soft_order.penalty(crops[0], np.array([cell[0] for cell in cells]), errors.mean())
+                harm += self.soft_order.penalty(whole_photo, np.array([cell[0] for cell in cells]), errors.mean())
             harm[uses[photo_of[tiles]] < 2] = np.inf
             best = int(harm.argmin())
             if harm[best] == np.inf:
                 break  # more photos than cells
             uses[photo_of[tiles[best]]] -= 1
             uses[photo] += 1
-            tiles[best] = self.tile_at[cells[best]] = int(crops[errors[:, best].argmin()])
+            tiles[best] = self.tile_at[cells[best]] = whole_photo
             changed.append(cells[best])
         print(f"[photos] {len(changed)} photos that matched no cell best were added where they change the colors least")
         return changed

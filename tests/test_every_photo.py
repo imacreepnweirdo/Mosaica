@@ -45,6 +45,8 @@ def test_every_photo(folder):
 
     before, after = plain.photo_grid(), renderer.photo_grid()
     assert (before != after).sum() == len(never), "each added photo changes one cell"
+    added = [renderer.tile_at[column, row] for row, column in np.argwhere(before != after)]
+    assert all(tile == renderer.photo_of.index(renderer.photo_of[tile]) for tile in added), "the whole photo, no close crop"
     on_face = cells_on_faces(30, 20, [FACE], 1 / 30, 1 / 20)
     assert not (before != after)[on_face].any()
 
