@@ -96,7 +96,9 @@ def test_automatic_grid(client, folder):
     with patch.object(grid_plan, "find_faces", return_value=[Face(0.4, 0.2, 0.6, 0.7)]):
         before = set(os.listdir(os.path.join(folder, "cache")))
         _, job = finished(client, post(client, photo_bytes(), grid="auto"))
-    assert job["width"] == 80 * 24 and "80 tiles across" in job["notes"][0], job
+        _, larger = finished(client, post(client, photo_bytes(), grid="auto_larger"))
+    assert job["width"] == 100 * 24 and "100 tiles across" in job["notes"][0], job
+    assert larger["width"] == 80 * 24 and "80 tiles across" in larger["notes"][0], larger
     assert not any(name.startswith("faces") for name in set(os.listdir(os.path.join(folder, "cache"))) - before)
     print("test_automatic_grid: OK")
 

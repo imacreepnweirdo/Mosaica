@@ -49,6 +49,7 @@
     <label class="field"><span>Grid</span>
       <select name="grid" id="grid">
         <option value="auto">Automatic, from the faces</option>
+        <option value="auto_larger">Automatic, with larger tiles</option>
         <option value="number">Choose the number of tiles</option>
       </select></label>
     <label class="field" id="across" hidden><span>Tiles across <output></output></span>
@@ -108,7 +109,7 @@ document.querySelectorAll("input[type=range]").forEach(slider => {
 });
 
 // The number of tiles is only asked for if it is not automatic.
-const showAcross = () => $("across").hidden = $("grid").value === "auto";
+const showAcross = () => $("across").hidden = $("grid").value !== "number";
 $("grid").addEventListener("change", showAcross);
 showAcross();  // some browsers keep the old choice when the page is loaded again
 

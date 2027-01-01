@@ -152,8 +152,8 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
 
     @app.post("/jobs")
     def start_job():
-        is_auto = request.form.get("grid") == "auto"
-        across = "auto" if is_auto else read_number("tiles_across", 5, MAX_ACROSS)
+        grid = request.form.get("grid")
+        across = "auto" if grid in ("auto", "auto_larger") else read_number("tiles_across", 5, MAX_ACROSS)
         tile_size = read_number("tile_size", 8, 128)
         overlay = read_number("overlay", 0, round(100 * MAX_OVERLAY)) / 100
         color_shift = read_number("color_shift", 0, 100) / 100
@@ -167,7 +167,8 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
         job_id = uuid.uuid4().hex
         config = MosaicConfig(
             mode="photo", target_path=job_file(job_id, "target.png"), output_path=job_file(job_id, "mosaic.png"),
-            tile_width=CELL, tile_height=CELL, output_tile_width=tile_size, tiles_across=across, overlay=overlay,
+            tile_width=CELL, tile_height=CELL, output_tile_width=tile_size, tiles_across=across,
+            larger_tiles=grid == "auto_larger", overlay=overlay,
             codebook_dir=codebook_dir, cache_dir=cache_dir, matcher=matcher,
             color_shift=color_shift, variety=variety, avoid_radius=avoid_radius)
         config, notes = plan_grid(config, photo)

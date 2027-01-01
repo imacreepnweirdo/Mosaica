@@ -19,7 +19,8 @@ from mosaica.faces.detector import faces_in_file, find_faces, head
 
 TILES_PER_FACE = 16  # what auto aims for
 ENOUGH_TILES = 15  # faces with fewer get smaller tiles
-FEWEST_ACROSS, MOST_ACROSS = 60, 120
+FEWEST_ACROSS, MOST_ACROSS = 100, 120
+FEWEST_LARGER_TILES = 60  # with the "larger tiles" option: photos are easier to see, big faces are coarser
 WITHOUT_FACES = 100
 
 # A face less than this part as wide as the widest one is somebody in the
@@ -38,9 +39,10 @@ def important_faces(faces):
     return [face for face in faces if face.width >= IMPORTANT * widest]
 
 
-def choose_tiles_across(faces):
+def choose_tiles_across(faces, larger_tiles=False):
     """
     faces: a list of Face, or None if nobody looked for them.
+    larger_tiles: allow down to 60 tiles across instead of 100.
     Returns (tiles across, that decision in words).
     """
     if not faces:
@@ -49,7 +51,8 @@ def choose_tiles_across(faces):
 
     smallest = min(face.width for face in important_faces(faces))
     wanted = round(TILES_PER_FACE / smallest)
-    across = min(max(wanted, FEWEST_ACROSS), MOST_ACROSS)
+    fewest = FEWEST_LARGER_TILES if larger_tiles else FEWEST_ACROSS
+    across = min(max(wanted, fewest), MOST_ACROSS)
     limit = ", the fewest" if across > wanted else ", the most" if across < wanted else ""
     return across, (f"{across} tiles across{limit}: the smallest important face is {100 * smallest:.0f}% of the "
                     f"picture's width, which makes it {smallest * across:.0f} tiles wide")
@@ -127,7 +130,7 @@ def plan_grid(config, photo=None):
         return config, about_large_photos
 
     if is_auto:
-        across, decision = choose_tiles_across(faces)
+        across, decision = choose_tiles_across(faces, config.larger_tiles)
     else:
         across, decision = config.tiles_across, f"{config.tiles_across} tiles across, not chosen from the faces"
     areas, about_small_faces = choose_small_tiles(faces, across) if split_faces and faces else ((), [])

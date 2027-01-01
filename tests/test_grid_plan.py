@@ -29,13 +29,19 @@ def face(width, left=0.1):
 
 def test_choose_tiles_across():
     for widths, across, words in [
+            ([0.15], 107, "107 tiles across: the smallest important face is 15% of"),
+            ([0.5], 100, "100 tiles across, the fewest"),
+            ([0.08], 120, "120 tiles across, the most")]:
+        found = choose_tiles_across([face(width) for width in widths])
+        assert found[0] == across and words in found[1], (widths, found)
+    for widths, across, words in [  # with larger tiles
             ([0.2], 80, "80 tiles across: the smallest important face is 20% of the picture's width, which makes it 16"),
             ([0.3, 0.16], 100, "which makes it 16 tiles wide"),  # the smaller one decides
             ([0.5], 60, "60 tiles across, the fewest"),
             ([0.09, 0.08], 120, "120 tiles across, the most"),
             ([0.2, 0.03], 80, "20%"),  # the tiny one is somebody in the background
             ([], 100, "no face was found")]:
-        found = choose_tiles_across([face(width) for width in widths])
+        found = choose_tiles_across([face(width) for width in widths], larger_tiles=True)
         assert found[0] == across and words in found[1], (widths, found)
     assert choose_tiles_across(None) == (100, "100 tiles across: faces were not looked for")
     print("test_choose_tiles_across: OK")
@@ -82,7 +88,8 @@ def test_command_line(folder):
                       "--tile-height", "8", "--no-cache", *flags])
         return Image.open(output).width // 8, printed.getvalue(), look.call_count
 
-    across, printed, _ = tiles_across("--tiles-across", "auto", faces=[face(0.2)])
+    assert tiles_across("--tiles-across", "auto", faces=[face(0.2)])[0] == 100
+    across, printed, _ = tiles_across("--tiles-across", "auto", "--larger-tiles", faces=[face(0.2)])
     assert across == 80 and "the smallest important face is 20%" in printed
     assert "mm wide on an A3 print and 5.1 mm on a print 16 inches wide" in printed, printed
     assert tiles_across("--tiles-across", "auto", faces=[])[0] == 100
@@ -103,6 +110,7 @@ def test_command_line(folder):
 
     for flags, words in [(("--tiles-across", "many"), "invalid"), (("--tiles-across", "-2"), "must be auto"),
                          (("--tiles-across", "auto", "--enlargement", "2"), "--enlargement only works"),
+                         (("--tiles-across", "90", "--larger-tiles"), "--larger-tiles only works"),
                          (("--tiles-across", "0", "--split-faces"), "--split-faces does not work"),
                          (("--tiles-across", "90", "--split-faces", "--no-faces"), "--split-faces does not work"),
                          (("--tiles-across", "auto", "--target", "missing.png"), "could not be found")]:

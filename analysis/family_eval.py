@@ -130,7 +130,8 @@ def make_mosaic(name, setting, drawn_width=DRAWN_WIDTH, tile_at=None):
     config = MosaicConfig(
         mode="photo", target_path=photo_path(FAMILY_TARGETS[name]),
         output_path=os.path.join(FAMILY_DIR, f"last_{name}.png"), tile_width=CELL, tile_height=CELL,
-        tiles_across=setting.across, split_faces=setting.split, codebook_dir=customer_folder(name),
+        tiles_across=setting.across, larger_tiles=True,  # "auto" was measured with its old limit of 60
+        split_faces=setting.split, codebook_dir=customer_folder(name),
         cache_dir=CACHE_DIR,
         crops=setting.crops, use_faces=setting.faces, color_shift=setting.shift, fill_order=setting.fill_order,
         every_photo=setting.every_photo, soft_order=setting.soft_order,

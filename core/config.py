@@ -23,6 +23,7 @@ class MosaicConfig:
     enlargement: int = 1
     # "auto" = from the faces in the target, a number, or None = one tile per tile_width pixels of the target
     tiles_across: Union[int, str, None] = "auto"
+    larger_tiles: bool = False  # lets "auto" go down to 60 tiles across instead of 100
     split_faces: Optional[bool] = None  # smaller tiles on small faces; None = only if tiles_across is "auto"
     # These two are filled in by plan_grid() in faces/grid_plan.py:
     small_tile_areas: tuple = ()  # where the smaller tiles are

@@ -166,7 +166,7 @@ The defaults are meant for a gift made from a few dozen family photos. They were
 - **Random fill order** removes the stripes of repeated tiles in plain areas.
 - **Color shift 0.45 and overlay 0.2** make faces clearer. The cost is that every tile is tinted.
 
-The smallest important face becomes about 16 tiles wide, because a face needs about 15 to be recognisable. But there are never fewer than 60 or more than 120 tiles across. Tiny faces in the background are ignored, and without any face it is 100. Faces that would still be less than 15 tiles wide, as in most group photos, get 2 x 2 smaller tiles in place of each one. The choice, the reason and the size of a tile in print are shown:
+The smallest important face becomes about 16 tiles wide, because a face needs about 15 to be recognisable. But there are never fewer than 100 or more than 120 tiles across. Tiny faces in the background are ignored, and without any face it is 100. Faces that would still be less than 15 tiles wide, as in most group photos, get 2 x 2 smaller tiles in place of each one. The choice, the reason and the size of a tile in print are shown:
 
 ```
 [grid] 120 tiles across, the most: the smallest important face is 8% of the picture's width, which makes it 10 tiles wide
@@ -176,7 +176,7 @@ The smallest important face becomes about 16 tiles wide, because a face needs ab
 
 If even the small tiles are too big for a face, a message says how much closer to crop the photo, or how many tiles a larger print would need.
 
-This is a choice, not a win everywhere. Against 100 tiles across, it made the three test groups clearer. The five portraits and couples became coarser, because a big face gets fewer and bigger tiles, but the photos in those tiles are easier to see. For a finer portrait, give a number: `--tiles-across 100`. A number always wins.
+`--larger-tiles` lets the grid go down to 60 tiles across. The photos in the tiles are then easier to see, but the portraits and couples in the tests became coarser. A number, such as `--tiles-across 80`, always wins.
 
 ### Order and large photos
 
@@ -311,7 +311,8 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 | `--tile-width`, `--tile-height` | 16 | size of one cell in pixels; with `--tiles-across 0` this decides how many tiles there are |
 | `--output-tile-width` | cell size | draw each cell this wide, with detail from the original photos |
 | `--max-output-megapixels` | 100 | stop if the output would be larger than this |
-| `--tiles-across` | auto | make the mosaic this many tiles wide, whatever the size of the target; `auto` chooses 60 to 120 from the faces in it (see [Family photos](#family-photos)); 0 makes one tile for every `--tile-width` pixels |
+| `--tiles-across` | auto | make the mosaic this many tiles wide, whatever the size of the target; `auto` chooses 100 to 120 from the faces in it (see [Family photos](#family-photos)); 0 makes one tile for every `--tile-width` pixels |
+| `--larger-tiles` | off | with `auto`: allow down to 60 tiles across instead of 100 |
 | `--split-faces`, `--no-split-faces` | only with `auto` | 2 x 2 smaller tiles in place of each one, on faces that would be less than 15 tiles wide |
 | `--enlargement` | 1 | with `--tiles-across 0`: enlarge the target first, for more tiles |
 | `--crops` | 7 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |

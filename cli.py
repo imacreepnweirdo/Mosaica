@@ -55,6 +55,9 @@ def main(arguments=None):
                               "choose from the faces in the target, so that they can be recognised. 0: one tile "
                               f"for every --tile-width pixels instead. Default: {MosaicConfig.tiles_across} in photo "
                               "mode, 0 in color mode.")
+    parser.add_argument("--larger-tiles", action="store_true",
+                         help="with --tiles-across auto: allow down to 60 tiles across instead of 100. The photos in "
+                              "the tiles are easier to see, but big faces are coarser.")
     parser.add_argument("--overlay", type=float,
                          help=f"0 to {MAX_OVERLAY}: blend this much of the target over the finished mosaic. Makes "
                               f"faces clearer, but tints every tile. Default: {MosaicConfig.overlay} in photo mode, "
@@ -135,6 +138,8 @@ def main(arguments=None):
         parser.error("--tiles-across must be auto, at least 1, or 0 for one tile per --tile-width pixels")
     if args.tiles_across and args.enlargement != 1:
         parser.error("--enlargement only works with --tiles-across 0")
+    if args.larger_tiles and args.tiles_across != "auto":
+        parser.error("--larger-tiles only works with --tiles-across auto")
     if args.split_faces and (args.no_faces or not args.tiles_across):
         parser.error("--split-faces does not work with --no-faces or --tiles-across 0")
     if args.photo_list and not is_photo or args.numbered_preview and not args.photo_list:
@@ -152,6 +157,7 @@ def main(arguments=None):
         tile_height=args.tile_height,
         enlargement=args.enlargement,
         tiles_across=args.tiles_across or None,
+        larger_tiles=args.larger_tiles,
         split_faces=args.split_faces,
         overlay=args.overlay,
         output_tile_width=args.output_tile_width,
