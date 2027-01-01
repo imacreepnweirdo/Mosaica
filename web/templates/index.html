@@ -27,6 +27,7 @@
   form button { width:100%; }
   progress { width:100%; accent-color:var(--accent); }
   .error { color:var(--error); }
+  #notes { margin:0 0 12px; padding-left:20px; color:var(--soft); font-size:13px; }
   .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
   .toolbar .size { color:var(--soft); margin-left:auto; }
   .views { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
@@ -45,7 +46,12 @@
     <label class="field"><span>Photo</span>
       <input type="file" name="photo" id="photo" accept="image/jpeg,image/png,image/webp,image/bmp,image/heic,image/heif,.heic,.heif" required>
       <span class="hint">Up to {{ max_upload_mb }} MB. It stays on this computer.</span></label>
-    <label class="field"><span>Tiles across <output></output></span>
+    <label class="field"><span>Grid</span>
+      <select name="grid" id="grid">
+        <option value="auto">Automatic, from the faces</option>
+        <option value="number">Choose the number of tiles</option>
+      </select></label>
+    <label class="field" id="across" hidden><span>Tiles across <output></output></span>
       <input type="range" name="tiles_across" min="10" max="{{ max_across }}" value="{{ defaults.tiles_across }}">
       <span class="hint">More tiles make small faces clearer.</span></label>
     <label class="field"><span>Drawn tile size <output></output></span>
@@ -75,6 +81,7 @@
     <p id="status" role="status">Choose a photo to begin. Tiles come from {{ photo_count }} photos on this computer.</p>
     <progress id="progress" max="100" value="0" hidden></progress>
     <div id="done" hidden>
+      <ul id="notes"></ul>
       <div class="toolbar">
         <button type="button" class="plain" id="zoom-out" aria-label="Zoom out">−</button>
         <button type="button" class="plain" id="zoom-in" aria-label="Zoom in">+</button>
@@ -99,6 +106,11 @@ document.querySelectorAll("input[type=range]").forEach(slider => {
   slider.addEventListener("input", show);
   show();
 });
+
+// The number of tiles is only asked for if it is not automatic.
+const showAcross = () => $("across").hidden = $("grid").value === "auto";
+$("grid").addEventListener("change", showAcross);
+showAcross();  // some browsers keep the old choice when the page is loaded again
 
 function showError(message) {
   $("status").textContent = message;
@@ -144,6 +156,11 @@ async function watch(id) {
   $("target").src = `/jobs/${id}/target`;
   $("mosaic").src = `/jobs/${id}/mosaic`;
   $("download").href = `/jobs/${id}/mosaic?download=1`;
+  $("notes").replaceChildren(...job.notes.map(note => {
+    const line = document.createElement("li");
+    line.textContent = note;
+    return line;
+  }));
   $("size").textContent = `${job.width} × ${job.height} px`;
   $("status").textContent = `Done in ${job.seconds} s. Scroll to zoom, drag to move; both pictures follow.`;
   $("progress").hidden = true;

@@ -9,12 +9,15 @@ import os
 import shutil
 import tempfile
 import time
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
 
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.pipeline import run_config
+from mosaica.faces import grid_plan
+from mosaica.faces.detector import Face
 from mosaica.tests.phone_photos import (difference, orientation_note, save_rotated_heic, save_rotated_jpeg,
                                         stored_sideways, upright_photo)
 from mosaica.tests.test_smoke import make_fixtures
@@ -86,6 +89,18 @@ def test_same_as_command_line(client, codebook_dir, folder):
     print("test_same_as_command_line: OK")
 
 
+def test_automatic_grid(client, folder):
+    """The page starts with the grid from the faces, says what it chose, and keeps nothing about an upload."""
+    page = client.get("/").get_data(as_text=True)
+    assert page.index('<option value="auto">') < page.index('<option value="number">'), "the first one is chosen"
+    with patch.object(grid_plan, "find_faces", return_value=[Face(0.4, 0.2, 0.6, 0.7)]):
+        before = set(os.listdir(os.path.join(folder, "cache")))
+        _, job = finished(client, post(client, photo_bytes(), grid="auto"))
+    assert job["width"] == 80 * 24 and "80 tiles across" in job["notes"][0], job
+    assert not any(name.startswith("faces") for name in set(os.listdir(os.path.join(folder, "cache"))) - before)
+    print("test_automatic_grid: OK")
+
+
 def test_phone_uploads(client):
     """Sideways JPEG, iPhone HEIC and the two-pictures-in-one JPEG (MPO) some phones save all work."""
     def save_rotated_mpo(photo, path, number):
@@ -133,6 +148,7 @@ if __name__ == "__main__":
         client = web.create_app(codebook_dir, cache_dir=os.path.join(tmp_dir, "cache")).test_client()
         test_makes_a_mosaic(client)
         test_same_as_command_line(client, codebook_dir, tmp_dir)
+        test_automatic_grid(client, tmp_dir)
         test_phone_uploads(client)
         test_refuses_bad_input(client)
         test_refuses_other_sites(client)

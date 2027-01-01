@@ -28,13 +28,14 @@ from mosaica.core.grid import gridded_size
 from mosaica.core.overlay import MAX_OVERLAY
 from mosaica.core.photo import PhotoError, open_photo, photo_size
 from mosaica.core.pipeline import run_config
+from mosaica.faces.grid_plan import MOST_ACROSS, WITHOUT_FACES, plan_grid
 
 CELL = 16  # matching always uses 16 px cells
 
 MAX_UPLOAD_MB = 20
 MAX_UPLOAD_PIXELS = 60_000_000     # a small file can unpack into a gigantic picture
-MAX_ACROSS = 120
-MAX_CELLS = 22_000                 # enough for a tall phone photo (9:16) at 120 across
+MAX_ACROSS = MOST_ACROSS           # the most that "auto" chooses: 120
+MAX_CELLS = 26_000                 # enough for a tall phone photo (9:16) at 120 across
 MAX_OUTPUT_PIXELS = 60_000_000
 MAX_JOBS_KEPT = 5                  # older pictures are deleted
 
@@ -143,7 +144,7 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
         return render_template(
             "index.html", photo_count=photo_count, max_upload_mb=MAX_UPLOAD_MB, max_across=MAX_ACROSS,
             max_overlay=round(100 * MAX_OVERLAY),
-            defaults={"tiles_across": MosaicConfig.tiles_across,
+            defaults={"tiles_across": WITHOUT_FACES,  # for those who choose it themselves
                       "overlay": round(100 * MosaicConfig.overlay),
                       "color_shift": round(100 * MosaicConfig.color_shift),
                       "variety": round(100 * MosaicConfig.variety),
@@ -151,7 +152,8 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
 
     @app.post("/jobs")
     def start_job():
-        across = read_number("tiles_across", 5, MAX_ACROSS)
+        is_auto = request.form.get("grid") == "auto"
+        across = "auto" if is_auto else read_number("tiles_across", 5, MAX_ACROSS)
         tile_size = read_number("tile_size", 8, 128)
         overlay = read_number("overlay", 0, round(100 * MAX_OVERLAY)) / 100
         color_shift = read_number("color_shift", 0, 100) / 100
@@ -162,6 +164,14 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
             raise BadRequest("Unknown matcher.")
 
         photo = read_photo()
+        job_id = uuid.uuid4().hex
+        config = MosaicConfig(
+            mode="photo", target_path=job_file(job_id, "target.png"), output_path=job_file(job_id, "mosaic.png"),
+            tile_width=CELL, tile_height=CELL, output_tile_width=tile_size, tiles_across=across, overlay=overlay,
+            codebook_dir=codebook_dir, cache_dir=cache_dir, matcher=matcher,
+            color_shift=color_shift, variety=variety, avoid_radius=avoid_radius)
+        config, notes = plan_grid(config, photo)
+        across = config.tiles_across
         cells = across * gridded_size(photo.width, photo.height, CELL, CELL, tiles_across=across)[1] // CELL
         if cells > MAX_CELLS:
             raise BadRequest(f"That needs {cells} tiles; the limit is {MAX_CELLS}. Use fewer tiles across.")
@@ -172,18 +182,12 @@ def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
         widest = across * max(tile_size, CELL)
         if photo.width > widest:
             photo = photo.resize((widest, max(1, round(widest * photo.height / photo.width))), Image.LANCZOS)
-        job_id = uuid.uuid4().hex
         photo.save(job_file(job_id, "target.png"), compress_level=1)  # 1: a bigger file, but much faster
-        config = MosaicConfig(
-            mode="photo", target_path=job_file(job_id, "target.png"), output_path=job_file(job_id, "mosaic.png"),
-            tile_width=CELL, tile_height=CELL, output_tile_width=tile_size, tiles_across=across, overlay=overlay,
-            codebook_dir=codebook_dir, cache_dir=cache_dir, matcher=matcher,
-            color_shift=color_shift, variety=variety, avoid_radius=avoid_radius)
 
         with lock:
             if sum(job["state"] in ("waiting", "running") for job in jobs.values()) >= MAX_JOBS_KEPT:
                 raise BadRequest("Too many mosaics are waiting. Try again when one is done.")
-            jobs[job_id] = {"state": "waiting", "percent": 0}
+            jobs[job_id] = {"state": "waiting", "percent": 0, "notes": notes}
         worker.submit(run_job, job_id, config)
         return jsonify(id=job_id), 202
 

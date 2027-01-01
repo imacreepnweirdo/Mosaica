@@ -18,8 +18,8 @@ class MosaicConfig:
     tile_width: int = 16  # size of one cell in the target
     tile_height: int = 16
     enlargement: int = 1
-    # A number, "auto" = from the faces in the target, or None = one tile per tile_width pixels of the target
-    tiles_across: Union[int, str, None] = 100
+    # "auto" = from the faces in the target, a number, or None = one tile per tile_width pixels of the target
+    tiles_across: Union[int, str, None] = "auto"
     split_faces: Optional[bool] = None  # smaller tiles on small faces; None = only if tiles_across is "auto"
     small_tile_areas: tuple = ()  # where those are; filled in by plan_grid() in faces/grid_plan.py
     overlay: float = 0.2  # 0 to 0.3: how much of the target to blend over the finished mosaic

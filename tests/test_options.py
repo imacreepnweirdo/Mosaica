@@ -163,6 +163,7 @@ def test_defaults_and_old_look(folder):
 
     new = with_options(crops=7, use_faces=True, tiles_across=100, fill_order="random", color_shift=0.45, overlay=0.2)
     assert new.shape == (20 * 16, 100 * 16, 3)
+    assert MosaicConfig.tiles_across == "auto"  # 100 here, because this target has no faces
     assert np.array_equal(with_flags(""), new)
 
     old = with_options(crops=1, use_faces=False, tiles_across=None, fill_order="rows", color_shift=0.3, overlay=0)

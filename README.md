@@ -160,11 +160,11 @@ It needs the 201 photos in `examples/photos/`, which are not in the repository.
 The defaults are meant for a gift made from a few dozen family photos. They were chosen on eight portraits, couples and groups, each made from the same customer's 50 photos:
 
 - **7 crops per photo** give the matcher more colors to choose from. They do not cut through faces, if the [face detection](#face-detection) is installed.
-- **100 tiles across**, whatever the photo's size. A face needs to be about 15 tiles wide to be recognisable, so for groups with small faces use `--tiles-across auto`.
+- **The grid comes from the faces** in the target (`--tiles-across auto`), not from the photo's size.
 - **Random fill order** removes the stripes of repeated tiles in plain areas.
 - **Color shift 0.45 and overlay 0.2** make faces clearer. The cost is that every tile is tinted.
 
-With `--tiles-across auto` the smallest important face becomes about 16 tiles wide, but never with fewer than 60 or more than 120 tiles across. Tiny faces in the background are ignored, and without any face it is 100. Faces that would still be less than 15 tiles wide, as in most group photos, get 2 x 2 smaller tiles in place of each one. The choice, the reason and the size of a tile in print are shown:
+The smallest important face becomes about 16 tiles wide, because a face needs about 15 to be recognisable. But there are never fewer than 60 or more than 120 tiles across. Tiny faces in the background are ignored, and without any face it is 100. Faces that would still be less than 15 tiles wide, as in most group photos, get 2 x 2 smaller tiles in place of each one. The choice, the reason and the size of a tile in print are shown:
 
 ```
 [grid] 120 tiles across, the most: the smallest important face is 8% of the picture's width, which makes it 10 tiles wide
@@ -174,7 +174,7 @@ With `--tiles-across auto` the smallest important face becomes about 16 tiles wi
 
 If even the small tiles are too big for a face, a message says how much closer to crop the photo, or how many tiles a larger print would need.
 
-Auto is not the default. It made the three test groups clearer, but the five portraits and couples coarser, because a big face then gets fewer and bigger tiles. That only helps if the photos in the tiles should be easy to see.
+This is a choice, not a win everywhere. Against 100 tiles across, it made the three test groups clearer. The five portraits and couples became coarser, because a big face gets fewer and bigger tiles, but the photos in those tiles are easier to see. For a finer portrait, give a number: `--tiles-across 100`. A number always wins.
 
 Measurements and tradeoffs: [docs/family_results.md](docs/family_results.md). For the looks from before, see [Usage](#usage).
 
@@ -265,7 +265,7 @@ pip install -r mosaica/requirements.txt
 # color-block mode
 python -m mosaica.cli --mode color --target in.jpg --output out.png --tile-width 10 --tile-height 10
 
-# photo mode: 100 tiles across, each drawn 64 px wide with detail from your photos
+# photo mode: a grid that fits the faces, each tile drawn 64 px wide with detail from your photos
 python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ --output-tile-width 64
 
 # photo mode, hybrid: color for flat cells, embeddings for busy ones
@@ -286,7 +286,7 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 | `--tile-width`, `--tile-height` | 16 | size of one cell in pixels; with `--tiles-across 0` this decides how many tiles there are |
 | `--output-tile-width` | cell size | draw each cell this wide, with detail from the original photos |
 | `--max-output-megapixels` | 100 | stop if the output would be larger than this |
-| `--tiles-across` | 100 | make the mosaic this many tiles wide, whatever the size of the target; `auto` chooses from the faces in it (see [Family photos](#family-photos)); 0 makes one tile for every `--tile-width` pixels |
+| `--tiles-across` | auto | make the mosaic this many tiles wide, whatever the size of the target; `auto` chooses 60 to 120 from the faces in it (see [Family photos](#family-photos)); 0 makes one tile for every `--tile-width` pixels |
 | `--split-faces`, `--no-split-faces` | only with `auto` | 2 x 2 smaller tiles in place of each one, on faces that would be less than 15 tiles wide |
 | `--enlargement` | 1 | with `--tiles-across 0`: enlarge the target first, for more tiles |
 | `--crops` | 7 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |

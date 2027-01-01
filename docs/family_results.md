@@ -12,10 +12,11 @@ python -m mosaica.analysis.family_pictures   # one comparison picture per target
 | | color error near | structure | structure in faces | tile change | regular repeats |
 |---|---|---|---|---|---|
 | before: the old defaults | 14.3 | 0.629 | 0.859 | 6.2 | 25% |
-| the defaults now, without overlay | 8.4 | 0.793 | 0.922 | 7.1 | 11% |
-| the defaults now | 6.7 | 0.854 | 0.949 | 10.2 | 11% |
+| the new options at 100 across, without overlay | 8.4 | 0.793 | 0.922 | 7.1 | 11% |
+| the new options at 100 across | 6.7 | 0.854 | 0.949 | 10.2 | 11% |
+| the defaults now: the same, with the grid from the faces | 7.3 | 0.777 | 0.963 | 10.2 | 11% |
 
-The defaults now are `--crops 7 --tiles-across 100 --fill-order random --color-shift 0.45 --overlay 0.2`. They were `--crops 1 --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0`.
+The defaults now are `--crops 7 --tiles-across auto --fill-order random --color-shift 0.45 --overlay 0.2`. They were `--crops 1 --tiles-across 0 --fill-order rows --color-shift 0.3 --overlay 0`.
 
 - **7 crops** lower color error (14.9 to 11.2 at 60 across) and need less recoloring. Some close crops show only a wall. Half heads are gone since the crops [keep clear of faces](#crops-that-do-not-cut-faces). That was measured later: below, only rows with "face-safe crops" include it.
 - **The grid** matters most for faces. Without `--tiles-across` it depends on the photo's size: 54 to 117 tiles across here. So for the landscape groups, 80 across is coarser than before, and their faces score lower (0.82 to 0.76 and 0.83 to 0.75, without overlay).
@@ -117,10 +118,10 @@ The two big groups, where a face is 8 to 11% of the picture's width. With small 
 | family_bench | 120 and small tiles | 5.5, 5.2 | 0.891, 0.926 | 0.897, 0.965 | auto, clearly |
 | graduation_group | 120 and small tiles | 6.2, 5.9 | 0.866, 0.905 | 0.894, 0.968 | auto, clearly |
 
-- **Auto is better for only three of the eight, so 100 stays the default.** The average hides this: structure in faces goes up from 0.949 to 0.963, but only because the two big groups gain so much.
+- **Auto is better for only three of the eight.** The average hides this: structure in faces goes up from 0.949 to 0.963, but only because the two big groups gain so much.
 - In portraits and couples, auto makes the eyes, the mouth and everything around the face coarser. 16 tiles are about the least a face needs, not what looks best.
 - What the big tiles are good for: on a 16-inch-wide print, the photos in them are 5 to 7 mm wide instead of 4, so they are easier to see.
-- With a lower limit of 100 in place of 60, auto would choose 100 for the first five and the same as now for the groups.
+- Auto is the default all the same, with its limits of 60 and 120: the owner's choice, knowing these results. With a lower limit of 100, it would choose 100 for the first five and the same as now for the groups.
 - The faces in family_of_three get 16 to 18 tiles, so no small ones, and are now harder to recognise than those in the bigger groups. The limit of 15 for small tiles may be too low; a higher one was not tried.
 
 ## All settings
