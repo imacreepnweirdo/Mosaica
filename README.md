@@ -1,25 +1,55 @@
 # mosaica
 
-A mosaic-generation engine, built as a learning project while picking up PyTorch and CNNs.
+Turns a family photo into a mosaic made of your other photos, ready to print.
 
-Two rendering modes share one pipeline:
+![A family on a bench, as a mosaic of 50 other photos](docs/images/family_mosaic.jpg)
 
-- **`color` mode** — each grid cell is redrawn as a flat square of its own average color (a painterly / pixel-art effect). No codebook needed.
-- **`photo` mode** — each grid cell is replaced by the closest-matching real photo from a folder you provide (a true photomosaic), using one of three matching strategies (see below).
+*120 tiles across, all made from the same 50 photos. Five starred photos are drawn larger.*
 
-There is also a small [local web page](#web-page) for trying it without the command line.
+| Close up | The web page |
+|---|---|
+| ![The girl's face and a starred photo, close up](docs/images/close_up.jpg) | ![The web page with photos, stars and a preview](docs/images/web_page.jpg) |
 
-![Target, original matcher, and the improved matcher](docs/before_after.jpg)
+## What it does
 
-*Left: target. Middle: the original color matcher. Right: better color matching, no near repeats and some recoloring. This picture is older than the [family photo options](#family-photos), which are now the defaults. All tiles come from the same 200 photos, and the target is never one of them.*
+- **Faces stay recognisable.** It finds the faces, chooses a grid that is fine enough for them, and uses smaller tiles on small faces.
+- **Every photo is used**, at least once. Star the most important ones and they are drawn larger, away from everybody's head.
+- **Ready to print.** It saves a PDF and a PNG at the exact size (A4, A3, 12x18 or 16x24 inches, or your own), and cuts through no face when it crops.
+- **Made for phone photos.** It reads HEIC, turns photos upright, and leaves out damaged files and copies, such as the ones WhatsApp makes.
+- **Private.** Everything happens on your own computer. The web page deletes your photos when you say so, or after a time you choose.
 
-Inspired by [worldveil/photomosaic](https://github.com/worldveil/photomosaic), but built independently — see [Design notes](#design-notes-vs-the-reference-project).
+![Three portraits as mosaics](docs/images/portraits.jpg)
+
+## Quick start
+
+You need Python 3 (tested with 3.13 on Windows). The folder must be called `mosaica`, in small letters, and the commands run from the folder above it.
+
+```bash
+git clone https://github.com/imacreepnweirdo/Mosaica.git mosaica
+pip install pillow pillow-heif numpy scipy flask "opencv-python-headless>=5"
+python -m mosaica.faces.fetch_model     # the face detection model, 230 KB, once
+python -m mosaica.web.app
+```
+
+Then open <http://127.0.0.1:5000>, choose a main photo, add your other photos and make a preview. More about it: [Web page](#web-page).
+
+Or from the command line:
+
+```bash
+python -m mosaica.cli --mode photo --target family.jpg --codebook-dir photos/ --output print.png --print-size A3
+```
+
+All options: [Usage](#usage). PyTorch is only needed for the optional [embedding matchers](#architecture).
 
 ## Why this project exists
 
-It started as a simple "average the color of a region, draw a square" script, and grew in two directions at once: a real photomosaic (matching regions to real photos, not just flat color), and a vehicle for learning PyTorch/CNNs hands-on by using a pretrained CNN to make that matching smarter than plain color-averaging — and, later, learning what happens when a smarter matcher isn't calibrated correctly.
+It was built as a learning project while picking up PyTorch and CNNs, and is now becoming a family photo gift. It started as a simple "average the color of a region, draw a square" script, and grew in two directions at once: a real photomosaic (matching regions to real photos, not just flat color), and a vehicle for learning PyTorch/CNNs hands-on by using a pretrained CNN to make that matching smarter than plain color-averaging — and, later, learning what happens when a smarter matcher isn't calibrated correctly.
+
+It is inspired by [worldveil/photomosaic](https://github.com/worldveil/photomosaic), but built independently: see [Design notes](#design-notes-vs-the-reference-project).
 
 ## Architecture
+
+Two modes share one pipeline. **`photo` mode** replaces each grid cell with the best fitting photo from a folder. **`color` mode** draws a flat square of the cell's average color, and needs no photos.
 
 ```
 target image
@@ -99,10 +129,16 @@ mosaica/
 - **Phase 3 — Embedding-based matching ✅** `EmbeddingFeatureExtractor`, plugged into the existing `NearestNeighborMatcher` with zero changes to the pipeline or CLI, exactly as planned.
 - **Phase 3.5 — Hybrid matching, a real calibration bug, and a ~30x speedup ✅** See below — this is the part worth reading in detail.
 - **Phase 4 — Measuring quality ✅** `analysis/` scores mosaics of 8 fixed photos on color, structure, detail, repeats and tile recoloring. See [Results](#results). (Embedding-space visualization with t-SNE/PCA is still an idea, not built.)
-- **Phase 5 — Better pictures ✅** 2-D repeat avoidance, Lab matching, variety, color shift, separate output tile size, automatic hybrid threshold, web demo.
+- **Phase 5 — Better pictures ✅** 2-D repeat avoidance, Lab matching, variety, color shift, separate output tile size, automatic hybrid threshold.
+- **Phase 6 — Family photos ✅** Phone photos, several crops per photo, face detection, a grid that fits the faces, order, starred photos, every photo used. Measured in [docs/family_results.md](docs/family_results.md).
+- **Phase 7 — Prints and web page ✅** PDF and PNG at the exact size, and a private local web page for the whole job.
 - **Fine-tuning an embedding model — not pursued.** See [Why there is no fine-tuning](#why-there-is-no-fine-tuning).
 
 ## Results
+
+![Target, original matcher, and the improved matcher](docs/before_after.jpg)
+
+*Left: target. Middle: the original color matcher. Right: better color matching, no near repeats and some recoloring. This is older than the [family photo options](#family-photos).*
 
 Eight photos (`analysis/targets.py`), 16 px cells, 200-photo codebook, each target left out of its own codebook. Every number is the average over the eight.
 
@@ -497,4 +533,8 @@ flask
 - `torch` and `torchvision` are only needed for the `embedding` and `hybrid` matchers. Color mode, and photo mode with `--matcher color`, work without them.
 - `opencv-python-headless` (version 5 or newer) is only needed for face detection.
 - `python-dotenv` and `requests` are only needed by `examples/fetch_codebook_images.py`.
-- `flask` is only needed by the web demo.
+- `flask` is only needed by the web page.
+
+## Photo credits
+
+The demo photos come from [Pexels](https://www.pexels.com) and are only used to test and show the program. Main photos: [the family on the bench](https://www.pexels.com/photo/a-happy-family-sitting-on-a-wooden-bench-while-smiling-at-the-camera-8297498/) by RDNE Stock project, [the newlyweds](https://www.pexels.com/photo/a-happy-newlyweds-7777910/) by ICARO ROGENYS, [the couple with garlands](https://www.pexels.com/photo/traditional-indian-engagement-couple-portrait-outdoors-39625024/) by Akshay Patil, and [the smiling woman](https://www.pexels.com/photo/smiling-woman-in-vibrant-traditional-attire-37038761/) by Bakarii_photography. The tiles are made from 50 more Pexels photos by several photographers.
