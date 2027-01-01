@@ -10,6 +10,8 @@ getting an upright picture with ordinary sRGB colors from open_photo().
 """
 
 import io
+import re
+from datetime import datetime
 
 from PIL import ExifTags, Image, ImageCms, ImageOps
 from pillow_heif import register_heif_opener
@@ -22,7 +24,7 @@ register_heif_opener()
 # Raise this number whenever open_photo() starts returning different pixels, or
 # codebook/loader.py starts accepting different photos. It is part of every
 # cache name, so old cached tiles are then left unused.
-PHOTO_LOADING_VERSION = 4
+PHOTO_LOADING_VERSION = 5
 
 _SRGB = ImageCms.createProfile("sRGB")
 
@@ -55,6 +57,17 @@ def photo_size(source, formats=None):
         image.close()
     # Notes 5 to 8 mean a quarter turn, which swaps width and height.
     return (height, width) if orientation in (5, 6, 7, 8) else (width, height)
+
+
+def capture_date(path):
+    """When a photo was taken, from the notes in its file. None if they do not say."""
+    try:
+        with Image.open(path) as image:
+            notes = image.getexif().get_ifd(ExifTags.IFD.Exif)
+        text = notes.get(ExifTags.Base.DateTimeOriginal) or notes.get(ExifTags.Base.DateTimeDigitized)
+        return datetime(*[int(number) for number in re.findall(r"\d+", text)[:6]])  # "2024:05:31 18:20:00"
+    except Exception:
+        return None  # no notes, damaged ones, or a camera that did not know the date: "0000:00:00"
 
 
 def open_photo(source, formats=None):

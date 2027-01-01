@@ -9,13 +9,13 @@ one) are skipped and listed in plain language; the rest are used as normal.
 import hashlib
 import io
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from PIL import Image
 
 from mosaica.codebook import scanner, cache
 from mosaica.codebook.crops import crops_key, make_crops
-from mosaica.core.photo import PhotoError, open_photo
+from mosaica.core.photo import PhotoError, capture_date, open_photo
 from mosaica.faces.detector import can_find_faces, faces_in_file
 
 MIN_PHOTO_SIDE = 100  # pixels; anything smaller is an icon or a preview, not a photo
@@ -29,6 +29,7 @@ class Codebook:
     photo_of: list  # photo_of[tile number] = photo number
     photos: list  # photos[photo number] = file name
     face_count: int = 0  # how many faces were found in the photos
+    dates: list = field(default_factory=list)  # dates[photo number] = when it was taken, or None
 
     def __len__(self):
         return len(self.tiles)
@@ -90,6 +91,7 @@ def _make_codebook(paths, tile_width, tile_height, crops, shape, use_faces, cach
             continue
 
         codebook.photos.append(name)
+        codebook.dates.append(capture_date(path))
         faces = faces_in_file(path, cache_dir, photo) if use_faces else []
         codebook.face_count += len(faces)
         for crop in make_crops(photo, crops, MIN_PHOTO_SIDE, shape, faces):
@@ -133,7 +135,8 @@ def load_codebook(codebook_dir, tile_width, tile_height, cache_dir="cache", use_
         cached = cache.load(cache_dir, cache_key)
         if cached is not None:
             tiles = [Image.open(io.BytesIO(b)) for b in cached["tiles"]]
-            codebook = Codebook(tiles, cached["photo_of"], cached["photos"], cached["face_count"])
+            codebook = Codebook(tiles, cached["photo_of"], cached["photos"], cached["face_count"],
+                                cached["dates"])
             if report:
                 _print_report(codebook, cached["problems"])
             return codebook
@@ -152,6 +155,6 @@ def load_codebook(codebook_dir, tile_width, tile_height, cache_dir="cache", use_
     if use_cache:
         cache.save(cache_dir, cache_key, {"tiles": [_to_bytes(tile) for tile in codebook.tiles],
                                           "photo_of": codebook.photo_of, "photos": codebook.photos,
-                                          "face_count": codebook.face_count, "problems": problems})
+                                          "face_count": codebook.face_count, "dates": codebook.dates, "problems": problems})
 
     return codebook
