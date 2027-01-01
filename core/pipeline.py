@@ -17,6 +17,7 @@ from PIL import Image
 from mosaica.core import grid
 from mosaica.core.overlay import add_overlay
 from mosaica.core.photo import open_photo, photo_size
+from mosaica.faces.grid_plan import cells_on_faces
 
 DEFAULT_BATCH_SIZE = 128
 DEFAULT_MAX_OUTPUT_PIXELS = 100_000_000  # 100 megapixels needs about 300 MB of memory
@@ -61,13 +62,13 @@ def run_config(config, renderer, **options):
                       config.enlargement, output_tile_size=config.output_tile_size,
                       tiles_across=config.tiles_across, overlay=config.overlay,
                       fill_order=config.fill_order, seed=config.seed,
-                      small_tile_areas=config.small_tile_areas, **options)
+                      small_tile_areas=config.small_tile_areas, target_faces=config.target_faces, **options)
 
 
 def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enlargement=1,
                batch_size=DEFAULT_BATCH_SIZE, output_tile_size=None,
                max_output_pixels=DEFAULT_MAX_OUTPUT_PIXELS, progress=None, tiles_across=None, overlay=0.0,
-               fill_order="rows", seed=0, small_tile_areas=()):
+               fill_order="rows", seed=0, small_tile_areas=(), target_faces=None):
     """
     tile_width, tile_height: size of one cell in the target.
     output_tile_size: (width, height) each cell is drawn at. Default: the cell size.
@@ -78,6 +79,7 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
     fill_order: "rows", or "random" to choose tiles in an order shuffled with `seed`.
     small_tile_areas: boxes around faces that need 2 x 2 smaller tiles in place of each one, as
         parts of the target. See split_cells() in grid.py.
+    target_faces: boxes around all faces. Large photos keep away from them.
     """
     out_width, out_height = plan_output_size(
         target_path, tile_width, tile_height, enlargement, output_tile_size, max_output_pixels, tiles_across)
@@ -99,6 +101,14 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
         whole = len(cells)
         cells = grid.split_cells(cells, small_tile_areas, target.width, target.height)
         print(f"[pipeline] {(len(cells) - whole) // 3} of the {whole} cells get 2 x 2 smaller tiles")
+    on_face = cells_on_faces(grid_width, grid_height, target_faces,
+                             tile_width / target.width, tile_height / target.height)
+    for cell in cells:
+        if cell.part is not None:
+            on_face[cell.gy, cell.gx] = True
+    covered_cells = renderer.place_large_photos(grid.cell_colors(target, tile_width, tile_height), on_face)
+    cells = [cell for cell in cells if (cell.gx, cell.gy) not in covered_cells]
+
     if fill_order == "random":
         cells = [cells[i] for i in np.random.default_rng(seed).permutation(len(cells))]
     elif fill_order != "rows":
@@ -119,6 +129,7 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
     scale_x, scale_y = photo.width / target.width, photo.height / target.height
     covered = (0, 0, grid_width * tile_width * scale_x, grid_height * tile_height * scale_y)
     add_overlay(output, photo, overlay, covered)
+    renderer.draw_large_photos(output)  # after the overlay, so they stay as they are
 
     output.save(output_path)
     print(f"[pipeline] saved -> {output_path}")

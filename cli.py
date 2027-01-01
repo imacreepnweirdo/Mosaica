@@ -14,6 +14,7 @@ from mosaica.core.overlay import MAX_OVERLAY
 from mosaica.core.photo import PhotoError
 from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, DEFAULT_MAX_OUTPUT_PIXELS, plan_output_size, run_config
 from mosaica.faces.grid_plan import plan_grid
+from mosaica.rendering.large_photos import numbered_preview
 
 
 def print_photo_use(counts):
@@ -65,6 +66,11 @@ def main(arguments=None):
 
     # photo mode only
     parser.add_argument("--codebook-dir", default=None, help="Folder of images to use as tiles (photo mode)")
+    parser.add_argument("--photo-list", help="photo mode: JSON file with the photos in order, such as "
+                         '[{"file": "wedding.jpg", "starred": true}, {"file": "beach.jpg"}]. Starred photos are '
+                         "drawn large, over 3 x 3 cells, in that order.")
+    parser.add_argument("--numbered-preview", help="with --photo-list: also save a small copy of the mosaic here, "
+                         "with numbers on the large photos")
     parser.add_argument("--crops", type=int, default=MosaicConfig.crops, choices=range(1, MAX_CROPS + 1),
                          help="photo mode: the most tiles to cut from one photo. 1 uses each photo whole; 7 adds "
                               "up to 6 closer crops. All crops count as the same photo for repeats.")
@@ -126,6 +132,8 @@ def main(arguments=None):
         parser.error("--enlargement only works with --tiles-across 0")
     if args.split_faces and (args.no_faces or not args.tiles_across):
         parser.error("--split-faces does not work with --no-faces or --tiles-across 0")
+    if args.photo_list and not is_photo or args.numbered_preview and not args.photo_list:
+        parser.error("--photo-list needs --mode photo, and --numbered-preview needs --photo-list")
     if not 0 <= args.overlay <= MAX_OVERLAY:
         parser.error(f"--overlay must be between 0 and {MAX_OVERLAY}")
 
@@ -143,6 +151,7 @@ def main(arguments=None):
         codebook_dir=args.codebook_dir,
         crops=args.crops,
         use_faces=not args.no_faces,
+        photo_list=args.photo_list,
         matcher=args.matcher,
         variance_threshold=args.variance_threshold,
         variance_percentile=args.variance_percentile,
@@ -169,12 +178,15 @@ def main(arguments=None):
         plan_output_size(config.target_path, config.tile_width, config.tile_height, config.enlargement,
                          config.output_tile_size, max_output_pixels, config.tiles_across)
         renderer = build_renderer(config)
-        run_config(config, renderer, batch_size=args.batch_size, max_output_pixels=max_output_pixels)
+        mosaic = run_config(config, renderer, batch_size=args.batch_size, max_output_pixels=max_output_pixels)
     except PhotoError as error:  # tile photos with problems are skipped, so this is always the target
         parser.error(f"the target photo {config.target_path} cannot be used: {error}")
     except ValueError as error:
         parser.error(str(error))
 
+    if args.numbered_preview:
+        numbered_preview(mosaic, renderer.large_photos, config.output_tile_size).save(args.numbered_preview)
+        print(f"[large] numbered preview -> {args.numbered_preview}")
     if hasattr(renderer, "photo_counts"):
         print_photo_use(renderer.photo_counts())
 

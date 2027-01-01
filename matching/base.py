@@ -63,6 +63,9 @@ class AvoidanceStrategy(ABC):
         """
         raise NotImplementedError
 
+    def place(self, position, photo):
+        """Remember a photo that somebody else has put there, such as a large one."""
+
     def reset(self):
         pass
 

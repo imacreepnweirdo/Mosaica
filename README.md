@@ -176,6 +176,27 @@ If even the small tiles are too big for a face, a message says how much closer t
 
 This is a choice, not a win everywhere. Against 100 tiles across, it made the three test groups clearer. The five portraits and couples became coarser, because a big face gets fewer and bigger tiles, but the photos in those tiles are easier to see. For a finer portrait, give a number: `--tiles-across 100`. A number always wins.
 
+### Order and large photos
+
+Give a JSON file with the photos in order, and star the important ones:
+
+```json
+[
+  {"file": "wedding.jpg", "starred": true},
+  {"file": "first day at school.jpg"},
+  {"file": "holiday.jpg"}
+]
+```
+
+```bash
+python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-dir photos/ \
+    --output-tile-width 64 --photo-list photos.json --numbered-preview numbers.jpg
+```
+
+Each starred photo is drawn over 3 x 3 cells from its original file, centered on its faces, with its real colors and no overlay. The large photos go in reading order, in lines from left to right and top to bottom, where their colors fit best. They never cover a face in the target and stay 2 cells away from the edges and 3 from each other. If not all of them fit, the run says which ones stay normal tiles. `--numbered-preview` saves a separate small picture that shows where each one went.
+
+Without a list, photos are ordered by the date they were taken, then by file name, with 2 before 10. The run says which way was used.
+
 Measurements and tradeoffs: [docs/family_results.md](docs/family_results.md). For the looks from before, see [Usage](#usage).
 
 ### Which ResNet layer?
@@ -290,6 +311,8 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 | `--split-faces`, `--no-split-faces` | only with `auto` | 2 x 2 smaller tiles in place of each one, on faces that would be less than 15 tiles wide |
 | `--enlargement` | 1 | with `--tiles-across 0`: enlarge the target first, for more tiles |
 | `--crops` | 7 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |
+| `--photo-list` | none | JSON file with the photos in order; starred ones are drawn large (see [Order and large photos](#order-and-large-photos)) |
+| `--numbered-preview` | none | with `--photo-list`: also save a small copy with numbers on the large photos |
 | `--no-faces` | off | do not look for faces, so tiles can cut through them, and `--tiles-across auto` cannot use them |
 | `--matcher` | color | `color`, `embedding` or `hybrid` |
 | `--color-space` | lab | compare average colors in `lab` or `rgb` |
@@ -383,6 +406,9 @@ python -m mosaica.tests.test_options    # avoidance, variety, color shift, tile 
 python -m mosaica.tests.test_crops      # several tiles from one photo, random fill order
 python -m mosaica.tests.test_metrics    # quality scores on cases with known answers
 python -m mosaica.tests.test_web        # web demo
+python -m mosaica.tests.test_order      # order from a list, dates or names
+python -m mosaica.tests.test_copies     # photos that were saved again count as one
+python -m mosaica.tests.test_large_photos   # starred photos: places, drawing, tiles around them
 python -m mosaica.tests.test_photos     # rotation, color profiles, HEIC, bad files, old caches
 python -m mosaica.tests.test_faces      # face detection, on drawn faces
 python -m mosaica.tests.test_grid_plan  # the number of tiles, chosen from the faces

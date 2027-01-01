@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 
 from mosaica.rendering.base import Renderer
+from mosaica.rendering.large_photos import LargePhoto, choose_places
 
 
 def mean_color(image):
@@ -16,7 +17,7 @@ def mean_color(image):
 
 
 class PhotoTileRenderer(Renderer):
-    def __init__(self, matcher, tiles, color_shift=0.0, photo_of=None, photos=None):
+    def __init__(self, matcher, tiles, color_shift=0.0, photo_of=None, photos=None, starred=()):
         """
         matcher: a fitted matcher (matcher.fit(tiles) already called)
         tiles: the photos to draw, in the same order the matcher was fit on.
@@ -27,6 +28,7 @@ class PhotoTileRenderer(Renderer):
         photo_of, photos: which photo each tile was cut from, and the photos'
             file names (see Codebook in codebook/loader.py). Default: each
             tile is its own photo.
+        starred: (photo number, picture) of each photo to draw over 3 x 3 cells, in order.
         """
         self.matcher = matcher
         self.tiles = tiles
@@ -35,7 +37,31 @@ class PhotoTileRenderer(Renderer):
         self.photos = photos or [f"photo {i}" for i in range(len(tiles))]
         self.tile_at = {}  # position -> tile number drawn there; see Cell.position in core/grid.py
 
+        self.starred = starred
+        self.large_photos = []  # where they went: a list of LargePhoto, in reading order
+
         self._tile_means = [mean_color(tile) for tile in tiles]
+
+    def place_large_photos(self, cell_colors, on_face):
+        places = choose_places([picture for _, picture in self.starred], cell_colors, on_face)
+        self.large_photos = [LargePhoto(photo, *place, picture)
+                             for (photo, picture), place in zip(self.starred, places) if place]
+        for large in self.large_photos:
+            for cell in large.cells():
+                self.matcher.avoidance.place(cell, large.photo)  # no small tile of this photo next to it
+
+        for number, large in enumerate(self.large_photos, start=1):
+            print(f"[large] {number}: {self.photos[large.photo]} at column {large.column + 1}, row {large.row + 1}")
+        too_many = [self.photos[photo] for (photo, _), place in zip(self.starred, places) if not place]
+        if too_many:
+            print(f"[large] only {len(self.large_photos)} of the {len(self.starred)} starred photos fit beside the "
+                  f"faces. These stay normal tiles: {', '.join(too_many)}. To fit more, use more --tiles-across.")
+        return {cell for large in self.large_photos for cell in large.cells()}
+
+    def draw_large_photos(self, output):
+        width, height = self.tiles[0].size
+        for large in self.large_photos:
+            output.paste(large.picture, (large.column * width, large.row * height))
 
     def prepare(self, region_images):
         self.matcher.prepare(region_images)
@@ -56,27 +82,33 @@ class PhotoTileRenderer(Renderer):
     def tile_grid(self):
         """
         The tile number in every cell, as a 2-D array. If some cells are cut
-        into quarters, it has one number for every quarter of a cell.
+        into quarters, it has one number for every quarter of a cell. Cells under
+        a large photo have no tile: -1.
         """
         columns, rows = (1 + max(position[i] for position in self.tile_at) for i in (0, 1))
-        if all(len(position) == 2 for position in self.tile_at):
-            return np.array([[self.tile_at[x, y] for x in range(columns)] for y in range(rows)])
-
-        grid = np.zeros((2 * rows, 2 * columns), dtype=int)
+        size = 2 if any(len(position) == 3 for position in self.tile_at) else 1
+        grid = np.full((size * rows, size * columns), -1)
         for (x, y, *part), tile in self.tile_at.items():
             if part:
                 grid[2 * y + part[0] // 2, 2 * x + part[0] % 2] = tile
             else:
-                grid[2 * y:2 * y + 2, 2 * x:2 * x + 2] = tile
+                grid[size * y:size * (y + 1), size * x:size * (x + 1)] = tile
         return grid
 
     def photo_grid(self):
         """The same, but with photo numbers: all crops of one photo count as that photo."""
-        return np.array(self.photo_of)[self.tile_grid()]
+        tiles = self.tile_grid()
+        photos = np.array(self.photo_of)[tiles]
+        size = 1 + max(len(position) == 3 for position in self.tile_at)
+        for large in self.large_photos:
+            for x, y in large.cells():
+                photos[size * y:size * (y + 1), size * x:size * (x + 1)] = large.photo
+        return photos
 
     def photo_counts(self):
         """(file name, times used) for every photo, most used first. Unused photos have 0."""
         used = Counter(self.photo_of[tile] for tile in self.tile_at.values())
+        used.update(large.photo for large in self.large_photos)
         return sorted(((name, used[i]) for i, name in enumerate(self.photos)), key=lambda pair: -pair[1])
 
     def _draw(self, idx, region_image):

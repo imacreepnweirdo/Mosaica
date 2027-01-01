@@ -17,6 +17,7 @@ from PIL import Image, ImageOps
 
 from mosaica.core.color import color_difference
 from mosaica.faces.detector import FACES_VERSION, head
+from mosaica.faces.grid_plan import important_faces
 
 CROPS_VERSION = 2  # raise this when make_crops() starts cutting in other places; it is part of the cache names
 
@@ -106,6 +107,30 @@ def cut_around_faces(photo, shape, faces):
             choices.append((quality, part, place))
     _, part, place = max(choices)
     return cut(photo, shape, part, place)
+
+
+def cut_centered(photo, shape, faces):
+    """
+    For large photos: the biggest crop, with the faces as near to its middle as
+    the photo allows. People in the background do not count for the middle. If
+    this would cut through a face, the crop is the same as for the first tile.
+    """
+    if not faces:
+        return cut(photo, shape, 1, (0.5, 0.5))
+
+    heads = [head(face) for face in important_faces(faces)]
+    middle_x = (min(box.left for box in heads) + max(box.right for box in heads)) / 2
+    middle_y = (min(box.top for box in heads) + max(box.bottom for box in heads)) / 2
+    width, height = crop_size(photo, shape, 1)
+    left = min(max(round(middle_x * photo.width - width / 2), 0), photo.width - width)
+    top = min(max(round(middle_y * photo.height - height / 2), 0), photo.height - height)
+    for face in faces:
+        face_box = (face.left * photo.width, face.top * photo.height, face.right * photo.width, face.bottom * photo.height)
+        is_inside = left <= face_box[0] and top <= face_box[1] and face_box[2] <= left + width and face_box[3] <= top + height
+        is_outside = face_box[2] <= left or face_box[3] <= top or left + width <= face_box[0] or top + height <= face_box[1]
+        if not (is_inside or is_outside):
+            return cut_around_faces(photo, shape, faces)
+    return photo.crop((left, top, left + width, top + height))
 
 
 def add_new_colors(crops, count, photo, min_side, shape, faces):

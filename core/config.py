@@ -4,8 +4,11 @@ description into a ready-to-use Renderer. This is what keeps cli.py (and any
 future GUI/notebook usage) from needing to know how each mode is wired up.
 """
 
+import os
 from dataclasses import dataclass
 from typing import Optional, Union
+
+from PIL import Image
 
 from mosaica.matching.hybrid_matcher import DEFAULT_VARIANCE_FLOOR, DEFAULT_VARIANCE_PERCENTILE
 
@@ -21,13 +24,16 @@ class MosaicConfig:
     # "auto" = from the faces in the target, a number, or None = one tile per tile_width pixels of the target
     tiles_across: Union[int, str, None] = "auto"
     split_faces: Optional[bool] = None  # smaller tiles on small faces; None = only if tiles_across is "auto"
-    small_tile_areas: tuple = ()  # where those are; filled in by plan_grid() in faces/grid_plan.py
+    # These two are filled in by plan_grid() in faces/grid_plan.py:
+    small_tile_areas: tuple = ()  # where the smaller tiles are
+    target_faces: Optional[tuple] = None  # all faces in the target; None = nobody looked for them
     overlay: float = 0.2  # 0 to 0.3: how much of the target to blend over the finished mosaic
     output_tile_width: Optional[int] = None  # how big each cell is drawn; None = same as the cell
 
     # photo mode only
     codebook_dir: Optional[str] = None
     crops: int = 7  # the most tiles to cut from one photo; 1 = use each photo whole
+    photo_list: Optional[str] = None  # JSON file with the photos in order; starred ones are drawn large
     use_faces: bool = True  # find the faces: no tile cuts through one, and "auto" can choose the grid
     matcher: str = "color"  # "color", "embedding", or "hybrid" — which matching approach to use
     # hybrid matcher only, see matching/hybrid_matcher.py
@@ -56,6 +62,20 @@ class MosaicConfig:
         return self.output_tile_width, max(1, round(self.output_tile_width * self.tile_height / self.tile_width))
 
 
+def _large_picture(config, name, use_faces):
+    """A starred photo at the size of 3 x 3 tiles, made from its original file."""
+    from mosaica.codebook.crops import cut_centered
+    from mosaica.core.photo import open_photo
+    from mosaica.faces.detector import faces_in_file
+    from mosaica.rendering.large_photos import SIZE
+
+    path = os.path.join(config.codebook_dir, name)
+    photo = open_photo(path)
+    faces = faces_in_file(path, config.cache_dir if config.use_cache else None, photo) if use_faces else []
+    width, height = config.output_tile_size
+    return cut_centered(photo, width / height, faces).resize((SIZE * width, SIZE * height), Image.LANCZOS)
+
+
 def build_renderer(config: MosaicConfig, embedding_extractor=None):
     """
     embedding_extractor: optional stand-in for the CNN, used by the analysis
@@ -71,6 +91,7 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
 
         from mosaica.codebook.crops import crops_key
         from mosaica.codebook.loader import load_codebook
+        from mosaica.codebook.order import order_photos
         from mosaica.codebook.scanner import folder_signature
         from mosaica.faces.detector import can_find_faces
         from mosaica.matching.strategies import build_avoidance
@@ -88,6 +109,12 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
             drawn_tiles = load_codebook(config.codebook_dir, *config.output_tile_size, config.cache_dir,
                                         config.use_cache, report=False, **how_to_cut).tiles  # reported above
 
+        order = order_photos(codebook.photos, codebook.dates, config.photo_list, codebook.copies)
+        for message in order.messages:
+            print(f"[order] {message}")
+        starred = [(number, _large_picture(config, codebook.photos[number], how_to_cut["use_faces"]))
+                   for number in order.starred]
+
         # folder_signature() changes automatically if the codebook folder's
         # contents change, so a stale feature cache never gets reused by
         # mistake — same content-hash approach load_codebook() uses for tiles.
@@ -104,7 +131,7 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
 
         avoidance, lookahead_k = build_avoidance(
             config.avoid_repeat_within, config.avoid_radius, config.variety, config.seed,
-            codebook.photo_of, any_order=config.fill_order == "random", small_tiles=bool(config.small_tile_areas))
+            codebook.photo_of, any_order=config.fill_order == "random" or bool(starred and config.avoid_radius), small_tiles=bool(config.small_tile_areas))
 
         if config.matcher == "color":
             from mosaica.matching.color_matcher import build_color_matcher
@@ -132,6 +159,7 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
             cache_key=cache_key,
         )
 
-        return PhotoTileRenderer(matcher, drawn_tiles, config.color_shift, codebook.photo_of, codebook.photos)
+        return PhotoTileRenderer(matcher, drawn_tiles, config.color_shift, codebook.photo_of, codebook.photos,
+                                 starred)
 
     raise ValueError(f"Unknown mode: {config.mode!r} (expected 'color' or 'photo')")

@@ -11,6 +11,9 @@ then get 2 x 2 smaller tiles in place of every normal one.
 import math
 from dataclasses import replace
 
+import numpy as np
+
+from mosaica.core.grid import is_in_oval
 from mosaica.core.photo import photo_size
 from mosaica.faces.detector import faces_in_file, find_faces, head
 
@@ -80,10 +83,26 @@ def choose_small_tiles(faces, across):
     return tuple(head(face) for face in small), messages
 
 
+def cells_on_faces(columns, rows, faces, cell_width, cell_height):
+    """
+    Which cells must stay free of large photos? An array [row, column] with True
+    for every cell that touches a face, or has its middle on the head around it.
+
+    faces: boxes as parts of the picture. cell_width, cell_height: also as parts.
+    """
+    left, top = np.arange(columns) * cell_width, np.arange(rows)[:, None] * cell_height
+    on_face = np.zeros((rows, columns), dtype=bool)
+    for face in faces or ():
+        on_face |= ((left < face.right) & (left + cell_width > face.left)
+                    & (top < face.bottom) & (top + cell_height > face.top))
+        on_face |= is_in_oval(left + cell_width / 2, top + cell_height / 2, head(face))
+    return on_face
+
+
 def plan_grid(config, photo=None):
     """
-    Returns the config with tiles_across as a number and small_tile_areas
-    filled in, and a list of messages that explain it to the customer.
+    Returns the config with tiles_across as a number, and small_tile_areas and
+    target_faces filled in, and a list of messages that explain it to the customer.
 
     A number of tiles always stays; only "auto" looks at the faces.
 
@@ -91,18 +110,21 @@ def plan_grid(config, photo=None):
         not read, and nothing about it is kept in the cache. The web page uses
         this, because it promises to delete what people upload.
     """
-    if config.tiles_across is None:
-        return config, []
-
     # photo_size() also gives a clear message if the photo cannot be used
     size = photo.size if photo else photo_size(config.target_path)
     is_auto = config.tiles_across == "auto"
     split_faces = is_auto if config.split_faces is None else config.split_faces
 
     faces = None
-    if config.use_faces and (is_auto or split_faces):
+    if config.use_faces and (is_auto or split_faces or config.mode == "photo"):
         faces = find_faces(photo) if photo else faces_in_file(
             config.target_path, config.cache_dir if config.use_cache else None)
+    config = replace(config, target_faces=None if faces is None else tuple(faces))
+    about_large_photos = []
+    if config.photo_list and faces is None:
+        about_large_photos = ["faces were not looked for, so check that no large photo covers one"]
+    if config.tiles_across is None:
+        return config, about_large_photos
 
     if is_auto:
         across, decision = choose_tiles_across(faces)
@@ -113,4 +135,5 @@ def plan_grid(config, photo=None):
     on_a3, on_wide_print = tile_sizes_in_print(*size, across)
     print_sizes = (f"one tile is {on_a3:.1f} mm wide on an A3 print and {on_wide_print:.1f} mm on a print "
                    "16 inches wide")
-    return replace(config, tiles_across=across, small_tile_areas=areas), [decision, print_sizes, *about_small_faces]
+    return replace(config, tiles_across=across, small_tile_areas=areas), [
+        decision, print_sizes, *about_small_faces, *about_large_photos]

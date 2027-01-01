@@ -6,7 +6,10 @@ every mosaic mode needs, regardless of what ends up drawn in each cell.
 from dataclasses import dataclass
 from typing import Optional
 
+import numpy as np
 from PIL import Image
+
+from mosaica.core.color import rgb_to_lab
 
 
 @dataclass(frozen=True)
@@ -105,6 +108,13 @@ def split_cells(cells, areas, image_width, image_height):
         else:
             result.append(cell)
     return result
+
+
+def cell_colors(image, cell_width, cell_height):
+    """The average color of every cell in Lab, as an array [row, column, 3]."""
+    columns, rows = grid_dimensions(image.width, image.height, cell_width, cell_height)
+    covered = image.crop((0, 0, columns * cell_width, rows * cell_height))
+    return rgb_to_lab(np.asarray(covered.reduce((cell_width, cell_height)), dtype=float))
 
 
 def crop_cell(image: Image.Image, cell: Cell) -> Image.Image:

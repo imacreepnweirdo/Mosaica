@@ -66,6 +66,10 @@ class HybridMatcher:
         self._color_count = 0
         self._embedding_count = 0
 
+    @property
+    def avoidance(self):
+        return self.color_matcher.avoidance
+
     def fit(self, tiles, cache_dir=None, cache_key=None):
         # Color matching is cheap -- no caching needed.
         self.color_matcher.fit(tiles)

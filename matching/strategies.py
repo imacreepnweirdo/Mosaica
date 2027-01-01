@@ -177,10 +177,13 @@ class NeighborhoodAvoidance(AvoidanceStrategy):
             # placed longest ago.
             chosen = min(ranked_candidate_ids, key=lambda tile: self._last_used[self.photo(tile)])
 
-        self._last_used[self.photo(chosen)] = self._count
-        self._count += 1
-        self._placed.setdefault((column, row), []).append((position, self.photo(chosen)))
+        self.place(position, self.photo(chosen))
         return chosen
+
+    def place(self, position, photo):
+        self._last_used[photo] = self._count
+        self._count += 1
+        self._placed.setdefault(position[:2], []).append((position, photo))
 
 
 def build_avoidance(avoid_repeat_within=6, avoid_radius=0, variety=0.0, seed=0, photo_of=None, any_order=False,

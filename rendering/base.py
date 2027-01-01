@@ -8,6 +8,19 @@ from abc import ABC, abstractmethod
 
 
 class Renderer(ABC):
+    def place_large_photos(self, cell_colors, on_face):
+        """
+        Called first. A renderer that draws some photos over several cells decides
+        here where they go, and returns the cells they cover as a set of (column, row).
+
+        cell_colors: average color of every cell in Lab, [row, column, 3].
+        on_face: True for the cells on a face, [row, column].
+        """
+        return set()
+
+    def draw_large_photos(self, output):
+        """Called last, after the overlay: draw them into the finished picture."""
+
     def prepare(self, region_images):
         """
         Called once before rendering, with every cell of the target in grid
