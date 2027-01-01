@@ -67,19 +67,20 @@ target image
 ```
 mosaica/
   core/       grid.py, pipeline.py, color.py (RGB → Lab), config.py (options → Renderer factory),
-              photo.py (the one place photos are opened)
-  codebook/   scanner.py, cache.py, loader.py
+              photo.py (the one place photos are opened), overlay.py
+  codebook/   scanner.py, cache.py, loader.py, crops.py (several tiles from one photo)
   matching/   base.py (interfaces + NearestNeighborMatcher), color_matcher.py, embedding_matcher.py,
               hybrid_matcher.py, strategies.py
   rendering/  base.py, color_block.py, photo_tile.py
   models/     pretrained_embedding.py (ResNet-18 feature extractor)
   analysis/   targets.py, feature_store.py, metrics.py, evaluate.py, run_baseline.py, embedding_speed.py,
-              family_targets.py (test targets and customer set for the gift product)
+              family_targets.py (test targets and customer set for the gift product), face_boxes.json,
+              family_eval.py (scores for those targets), family_pictures.py (comparison pictures)
   web/        app.py, templates/index.html (local demo)
   examples/   inspect_embedding.py, fetch_codebook_images.py
   cli.py      argparse entry point
-  tests/      test_smoke.py, test_batching.py, test_options.py, test_metrics.py, test_web.py,
-              test_photos.py, test_fetch.py, test_family_targets.py
+  tests/      test_smoke.py, test_batching.py, test_options.py, test_crops.py, test_metrics.py,
+              test_web.py, test_photos.py, test_fetch.py, test_family_targets.py
 ```
 
 ## Status
@@ -147,6 +148,10 @@ python -m mosaica.analysis.evaluate
 ```
 
 It needs the 201 photos in `examples/photos/`, which are not in the repository.
+
+### Family photos
+
+For a gift made from a few dozen family photos, other options work better than the defaults: `--crops 7 --tiles-across 100 --fill-order random --color-shift 0.45 --overlay 0.2`. A face needs to be about 15 tiles wide to be recognisable, so small faces in groups need a finer grid or a closer photo. Measurements and tradeoffs: [docs/family_results.md](docs/family_results.md).
 
 ### Which ResNet layer?
 
@@ -252,13 +257,17 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 | `--output-tile-width` | cell size | draw each cell this wide, with detail from the original photos |
 | `--max-output-megapixels` | 100 | stop if the output would be larger than this |
 | `--enlargement` | 1 | enlarge the target first, for more cells |
+| `--tiles-across` | off | make the mosaic this many tiles wide, whatever the size of the target |
+| `--crops` | 1 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |
 | `--matcher` | color | `color`, `embedding` or `hybrid` |
 | `--color-space` | lab | compare average colors in `lab` or `rgb` |
 | `--avoid-radius` | 2 | no repeats within this many cells; 0 uses `--avoid-repeat-within` |
 | `--avoid-repeat-within` | 6 | with radius 0: no repeats within the last N tiles |
 | `--variety` | 0.1 | choose randomly among tiles up to 10% worse than the best |
-| `--seed` | 0 | seed for `--variety` |
+| `--fill-order` | rows | `random` chooses tiles in a shuffled order, which breaks up rows of repeats in plain areas |
+| `--seed` | 0 | seed for `--variety` and `--fill-order random` |
 | `--color-shift` | 0.3 | recolor tiles 30% of the way towards the cell's color |
+| `--overlay` | 0 | 0 to 0.3: blend this much of the target over the finished mosaic |
 | `--embedding-layer` | layer1 | ResNet-18 stage: `layer1` to `layer4` |
 | `--embedding-input-size` | 64 | size cells are resized to for the CNN |
 | `--variance-percentile` | 95 | hybrid: the busiest 5% of cells use embeddings |
@@ -326,12 +335,13 @@ From the folder that contains `mosaica/`:
 ```bash
 python -m mosaica.tests.test_smoke      # whole pipeline, including the real CNN
 python -m mosaica.tests.test_batching   # batching never changes the result
-python -m mosaica.tests.test_options    # avoidance, variety, color shift, tile size, threshold
+python -m mosaica.tests.test_options    # avoidance, variety, color shift, tile size, tiles across, overlay, threshold
+python -m mosaica.tests.test_crops      # several tiles from one photo, random fill order
 python -m mosaica.tests.test_metrics    # quality scores on cases with known answers
 python -m mosaica.tests.test_web        # web demo
 python -m mosaica.tests.test_photos     # rotation, color profiles, HEIC, bad files, old caches
 python -m mosaica.tests.test_fetch      # the Pexels downloader, without using the internet
-python -m mosaica.tests.test_family_targets
+python -m mosaica.tests.test_family_targets   # fixed photo lists, face boxes, compared settings
 ```
 
 No pytest needed. Only `test_smoke` uses the CNN weights. It skips those tests if the weights cannot be downloaded, so check that its output does not say `SKIPPED`.

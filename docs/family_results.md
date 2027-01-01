@@ -1,0 +1,151 @@
+# Family photos: measured settings
+
+Eight family targets (portraits, couples, groups) made from one customer's 50 photos. Every number is the average over the eight. Scores that start with `wide_` blur by a part of the picture's width, so different grids can be compared; `analysis/metrics.py` explains every column.
+
+```bash
+python -m mosaica.analysis.family_eval       # the scores, slow; can be stopped and resumed
+python -m mosaica.analysis.family_pictures   # one comparison picture per target
+```
+
+## What came out
+
+| | color error near | structure | structure in faces | tile change | regular repeats |
+|---|---|---|---|---|---|
+| before: the current defaults | 14.3 | 0.629 | 0.859 | 6.2 | 25% |
+| recommended, without overlay | 8.3 | 0.802 | 0.922 | 7.0 | 12% |
+| recommended | 6.6 | 0.862 | 0.949 | 10.1 | 12% |
+
+Recommended: `--crops 7 --tiles-across 100 --fill-order random --color-shift 0.45 --overlay 0.2`. These are not the defaults.
+
+- **7 crops** lower color error (14.9 to 11.2 at 60 across) and need less recoloring. Some close crops show only a wall or half a head.
+- **The grid** matters most for faces. Without `--tiles-across` it depends on the photo's size: 54 to 117 tiles across here. So for the landscape groups, 80 across is coarser than before, and their faces score lower (0.82 to 0.76 and 0.83 to 0.75, without overlay).
+- **Random order** removes the stripes in plain areas. It costs a little color accuracy.
+- **Shift 0.6** scores better than 0.45 (color error 5.2 instead of 6.6), but turns people in the tiles visibly blue or pink where the customer has no photos of that color. From a distance the two look nearly the same.
+- **Overlay** lowers color error automatically, so compare it with the row without overlay.
+
+## How many tiles a face needs
+
+Faces recognisable by eye, rated in shuffled order without knowing the setting. The ratings were made by Claude, not by people; for pictures rated twice, 22 of 26 got the same answer.
+
+| face width | up close, no overlay | up close, overlay 0.2 | further back, no overlay | further back, overlay 0.2 |
+|---|---|---|---|---|
+| under 11 tiles | 0 of 32 | 0 of 32 | 0 of 32 | 0 of 32 |
+| 11 to 14 | 0 of 8 | 1 of 8 | 3 of 8 | 1 of 8 |
+| 14 to 18 | 1 of 8 | 4 of 8 | 5 of 8 | 8 of 8 |
+| 18 or more | 7 of 7 | 7 of 7 | 6 of 7 | 7 of 7 |
+
+So a face needs about **15 tiles** with overlay 0.2 and about **18** without. The same 24 faces (9 to 18 tiles) at overlay 0, 0.1, 0.2 and 0.3: 7, 8, 14 and 16 recognisable. A face structure below 0.90 was never recognisable, above 0.97 nearly always.
+
+Faces in the two big groups are 8 to 11% of the picture's width. They need 170 to 190 tiles across, or a photo cropped closer to the people.
+
+## All settings
+
+| setting | wide_near | wide_far | wide_structure | face_structure | tile_change | repeat_above | repeat_near | repeat_pattern | photos_used | top_photo |
+|---|---|---|---|---|---|---|---|---|---|---|
+| crops 1, grid from photo size, shift 0.3, overlay 0 | 14.3 | 11.9 | 0.629 | 0.859 | 6.2 | 0.0 | 0.0 | 25.2 | 49.4 | 5.4 |
+| crops 1, 60 across, shift 0.3, overlay 0 | 14.9 | 11.9 | 0.521 | 0.783 | 6.0 | 0.0 | 0.0 | 23.8 | 49.2 | 5.5 |
+| crops 7, 60 across, shift 0.3, overlay 0 | 11.2 | 7.8 | 0.560 | 0.814 | 4.2 | 0.0 | 0.0 | 24.3 | 49.1 | 5.5 |
+| crops 1, 40 across, shift 0.3, overlay 0 | 16.8 | 11.9 | 0.357 | 0.682 | 5.8 | 0.0 | 0.0 | 21.8 | 48.4 | 5.7 |
+| crops 1, 80 across, shift 0.3, overlay 0 | 14.1 | 11.9 | 0.638 | 0.838 | 6.1 | 0.0 | 0.0 | 25.5 | 49.2 | 5.4 |
+| crops 1, 100 across, shift 0.3, overlay 0 | 13.8 | 11.9 | 0.709 | 0.866 | 6.2 | 0.0 | 0.0 | 26.1 | 49.4 | 5.4 |
+| crops 1, 60 across, shift 0.45, overlay 0 | 12.5 | 9.6 | 0.554 | 0.810 | 8.9 | 0.0 | 0.0 | 23.8 | 49.2 | 5.5 |
+| crops 1, 60 across, shift 0.6, overlay 0 | 10.3 | 7.4 | 0.585 | 0.831 | 11.7 | 0.0 | 0.0 | 23.8 | 49.2 | 5.5 |
+| crops 1, 60 across, shift 0.3, overlay 0.1 | 13.4 | 10.7 | 0.576 | 0.819 | 8.0 | 0.0 | 0.0 | 23.8 | 49.2 | 5.5 |
+| crops 1, 60 across, shift 0.3, overlay 0.2 | 11.9 | 9.5 | 0.634 | 0.853 | 10.4 | 0.0 | 0.0 | 23.8 | 49.2 | 5.5 |
+| crops 1, 60 across, shift 0.3, overlay 0.3 | 10.4 | 8.3 | 0.694 | 0.884 | 13.0 | 0.0 | 0.0 | 23.8 | 49.2 | 5.5 |
+| crops 1, 60 across, shift 0.3, overlay 0, random order | 15.5 | 12.6 | 0.525 | 0.786 | 6.3 | 0.0 | 0.0 | 10.3 | 49.4 | 4.5 |
+| crops 7, 40 across, shift 0.3, overlay 0 | 13.6 | 7.9 | 0.392 | 0.702 | 4.0 | 0.0 | 0.0 | 22.0 | 48.5 | 5.6 |
+| crops 7, 40 across, shift 0.6, overlay 0 | 11.1 | 5.1 | 0.414 | 0.728 | 7.8 | 0.0 | 0.0 | 22.0 | 48.5 | 5.6 |
+| crops 7, 40 across, shift 0.6, overlay 0.2 | 8.9 | 4.1 | 0.533 | 0.804 | 10.7 | 0.0 | 0.0 | 22.0 | 48.5 | 5.6 |
+| crops 7, 60 across, shift 0.6, overlay 0 | 8.3 | 4.9 | 0.602 | 0.842 | 8.2 | 0.0 | 0.0 | 24.3 | 49.1 | 5.5 |
+| crops 7, 60 across, shift 0.6, overlay 0.2 | 6.6 | 3.9 | 0.703 | 0.892 | 10.9 | 0.0 | 0.0 | 24.3 | 49.1 | 5.5 |
+| crops 1, 80 across, shift 0.6, overlay 0 | 9.2 | 7.3 | 0.724 | 0.889 | 11.9 | 0.0 | 0.0 | 25.5 | 49.2 | 5.4 |
+| crops 1, 80 across, shift 0.6, overlay 0.2 | 7.3 | 5.8 | 0.804 | 0.926 | 14.7 | 0.0 | 0.0 | 25.5 | 49.2 | 5.4 |
+| crops 7, 80 across, shift 0.3, overlay 0 | 10.0 | 7.9 | 0.692 | 0.875 | 4.4 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 80 across, shift 0.3, overlay 0.1 | 9.0 | 7.1 | 0.734 | 0.897 | 6.0 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 80 across, shift 0.3, overlay 0.2 | 8.0 | 6.3 | 0.776 | 0.918 | 8.1 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 80 across, shift 0.3, overlay 0.3 | 7.0 | 5.5 | 0.818 | 0.936 | 10.4 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 80 across, shift 0.45, overlay 0 | 8.4 | 6.3 | 0.721 | 0.892 | 6.4 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 80 across, shift 0.45, overlay 0.1 | 7.5 | 5.7 | 0.761 | 0.911 | 7.8 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 80 across, shift 0.45, overlay 0.2 | 6.7 | 5.0 | 0.800 | 0.928 | 9.6 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 80 across, shift 0.45, overlay 0.3 | 5.8 | 4.4 | 0.838 | 0.944 | 11.6 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 80 across, shift 0.6, overlay 0 | 6.9 | 4.8 | 0.747 | 0.905 | 8.5 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 80 across, shift 0.6, overlay 0.1 | 6.2 | 4.3 | 0.784 | 0.922 | 9.5 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 80 across, shift 0.6, overlay 0.2 | 5.5 | 3.8 | 0.820 | 0.937 | 11.0 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 80 across, shift 0.6, overlay 0.3 | 4.8 | 3.3 | 0.856 | 0.951 | 12.8 | 0.0 | 0.0 | 26.5 | 49.2 | 5.5 |
+| crops 7, 100 across, shift 0.3, overlay 0 | 9.5 | 7.9 | 0.771 | 0.906 | 4.4 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 100 across, shift 0.3, overlay 0.1 | 8.5 | 7.1 | 0.805 | 0.923 | 6.0 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 100 across, shift 0.3, overlay 0.2 | 7.5 | 6.3 | 0.838 | 0.939 | 8.1 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 100 across, shift 0.3, overlay 0.3 | 6.6 | 5.5 | 0.870 | 0.953 | 10.2 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 100 across, shift 0.45, overlay 0 | 7.8 | 6.3 | 0.803 | 0.922 | 6.6 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 100 across, shift 0.45, overlay 0.1 | 7.0 | 5.7 | 0.834 | 0.936 | 7.8 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 100 across, shift 0.45, overlay 0.2 | 6.2 | 5.0 | 0.863 | 0.949 | 9.6 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 100 across, shift 0.45, overlay 0.3 | 5.4 | 4.4 | 0.891 | 0.961 | 11.5 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 100 across, shift 0.6, overlay 0 | 6.2 | 4.8 | 0.831 | 0.935 | 8.6 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 100 across, shift 0.6, overlay 0.1 | 5.5 | 4.3 | 0.858 | 0.947 | 9.6 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 100 across, shift 0.6, overlay 0.2 | 4.9 | 3.8 | 0.884 | 0.957 | 11.0 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 100 across, shift 0.6, overlay 0.3 | 4.3 | 3.3 | 0.908 | 0.967 | 12.7 | 0.0 | 0.0 | 27.3 | 49.5 | 5.5 |
+| crops 7, 60 across, shift 0.3, overlay 0, random order | 11.7 | 8.5 | 0.561 | 0.810 | 4.5 | 0.0 | 0.0 | 10.6 | 49.6 | 5.0 |
+| crops 7, 80 across, shift 0.3, overlay 0, random order | 10.7 | 8.6 | 0.688 | 0.877 | 4.6 | 0.0 | 0.0 | 11.1 | 49.8 | 4.9 |
+| crops 7, 80 across, shift 0.45, overlay 0, random order | 8.9 | 6.8 | 0.719 | 0.893 | 6.9 | 0.0 | 0.0 | 11.1 | 49.8 | 4.9 |
+| crops 7, 80 across, shift 0.45, overlay 0.1, random order | 8.0 | 6.1 | 0.759 | 0.911 | 8.2 | 0.0 | 0.0 | 11.1 | 49.8 | 4.9 |
+| crops 7, 80 across, shift 0.45, overlay 0.2, random order | 7.1 | 5.4 | 0.798 | 0.928 | 10.1 | 0.0 | 0.0 | 11.1 | 49.8 | 4.9 |
+| crops 7, 80 across, shift 0.6, overlay 0, random order | 7.2 | 5.2 | 0.746 | 0.906 | 9.0 | 0.0 | 0.0 | 11.1 | 49.8 | 4.9 |
+| crops 7, 80 across, shift 0.6, overlay 0.1, random order | 6.5 | 4.7 | 0.783 | 0.922 | 10.1 | 0.0 | 0.0 | 11.1 | 49.8 | 4.9 |
+| crops 7, 80 across, shift 0.6, overlay 0.2, random order | 5.7 | 4.1 | 0.819 | 0.937 | 11.6 | 0.0 | 0.0 | 11.1 | 49.8 | 4.9 |
+| crops 7, 100 across, shift 0.45, overlay 0, random order | 8.3 | 6.9 | 0.802 | 0.922 | 7.0 | 0.0 | 0.0 | 11.5 | 49.8 | 4.8 |
+| crops 7, 100 across, shift 0.45, overlay 0.1, random order | 7.4 | 6.2 | 0.833 | 0.937 | 8.3 | 0.0 | 0.0 | 11.5 | 49.8 | 4.8 |
+| crops 7, 100 across, shift 0.45, overlay 0.2, random order | 6.6 | 5.5 | 0.862 | 0.949 | 10.1 | 0.0 | 0.0 | 11.5 | 49.8 | 4.8 |
+| crops 7, 100 across, shift 0.6, overlay 0, random order | 6.5 | 5.2 | 0.831 | 0.935 | 9.2 | 0.0 | 0.0 | 11.5 | 49.8 | 4.8 |
+| crops 7, 100 across, shift 0.6, overlay 0.1, random order | 5.9 | 4.7 | 0.858 | 0.947 | 10.2 | 0.0 | 0.0 | 11.5 | 49.8 | 4.8 |
+| crops 7, 100 across, shift 0.6, overlay 0.2, random order | 5.2 | 4.1 | 0.884 | 0.958 | 11.7 | 0.0 | 0.0 | 11.5 | 49.8 | 4.8 |
+
+Faces: 7 crops, shift 0.6, overlay 0. Width in tiles, then structure.
+
+| face | part of the width | 40 across | 60 across | 80 across | 100 across |
+|---|---|---|---|---|---|
+| old_man, man | 73% | 29 tiles: 0.98 | 44 tiles: 0.99 | 58 tiles: 0.99 | 73 tiles: 0.99 |
+| woman_blue, woman | 59% | 24 tiles: 0.95 | 35 tiles: 0.96 | 47 tiles: 0.96 | 59 tiles: 0.97 |
+| baby, baby | 31% | 12 tiles: 0.91 | 19 tiles: 0.95 | 25 tiles: 0.97 | 31 tiles: 0.98 |
+| wedding_couple, groom | 19% | 8 tiles: 0.77 | 11 tiles: 0.88 | 15 tiles: 0.94 | 19 tiles: 0.94 |
+| wedding_couple, bride | 22% | 9 tiles: 0.84 | 13 tiles: 0.92 | 17 tiles: 0.95 | 22 tiles: 0.96 |
+| couple_garlands, man | 33% | 13 tiles: 0.88 | 20 tiles: 0.94 | 26 tiles: 0.96 | 33 tiles: 0.96 |
+| couple_garlands, woman | 25% | 10 tiles: 0.82 | 15 tiles: 0.90 | 20 tiles: 0.94 | 25 tiles: 0.93 |
+| family_of_three, mother | 14% | 5 tiles: 0.54 | 8 tiles: 0.75 | 11 tiles: 0.90 | 14 tiles: 0.93 |
+| family_of_three, father | 14% | 6 tiles: 0.56 | 8 tiles: 0.78 | 11 tiles: 0.91 | 14 tiles: 0.95 |
+| family_of_three, child | 15% | 6 tiles: 0.68 | 9 tiles: 0.84 | 12 tiles: 0.93 | 15 tiles: 0.96 |
+| family_bench, man_left | 10% | 4 tiles: 0.26 | 6 tiles: 0.60 | 8 tiles: 0.74 | 10 tiles: 0.86 |
+| family_bench, man_middle | 10% | 4 tiles: 0.44 | 6 tiles: 0.69 | 8 tiles: 0.82 | 10 tiles: 0.89 |
+| family_bench, woman | 11% | 4 tiles: 0.43 | 7 tiles: 0.71 | 9 tiles: 0.84 | 11 tiles: 0.90 |
+| family_bench, girl | 8% | 3 tiles: 0.28 | 5 tiles: 0.62 | 6 tiles: 0.65 | 8 tiles: 0.77 |
+| graduation_group, grandfather | 9% | 4 tiles: 0.31 | 6 tiles: 0.43 | 8 tiles: 0.68 | 9 tiles: 0.81 |
+| graduation_group, grandmother | 10% | 4 tiles: 0.46 | 6 tiles: 0.63 | 8 tiles: 0.74 | 10 tiles: 0.85 |
+| graduation_group, girl | 10% | 4 tiles: 0.44 | 6 tiles: 0.64 | 8 tiles: 0.77 | 10 tiles: 0.87 |
+| graduation_group, graduate | 9% | 4 tiles: 0.44 | 5 tiles: 0.50 | 7 tiles: 0.72 | 9 tiles: 0.76 |
+| graduation_group, brother | 10% | 4 tiles: 0.37 | 6 tiles: 0.58 | 8 tiles: 0.77 | 10 tiles: 0.90 |
+| graduation_group, woman | 10% | 4 tiles: 0.31 | 6 tiles: 0.65 | 8 tiles: 0.80 | 10 tiles: 0.88 |
+
+Faces: 7 crops, shift 0.6, overlay 0.2. Width in tiles, then structure.
+
+| face | part of the width | 40 across | 60 across | 80 across | 100 across |
+|---|---|---|---|---|---|
+| old_man, man | 73% | 29 tiles: 0.98 | 44 tiles: 0.99 | 58 tiles: 0.99 | 73 tiles: 0.99 |
+| woman_blue, woman | 59% | 24 tiles: 0.97 | 35 tiles: 0.97 | 47 tiles: 0.98 | 59 tiles: 0.98 |
+| baby, baby | 31% | 12 tiles: 0.94 | 19 tiles: 0.97 | 25 tiles: 0.98 | 31 tiles: 0.99 |
+| wedding_couple, groom | 19% | 8 tiles: 0.84 | 11 tiles: 0.92 | 15 tiles: 0.96 | 19 tiles: 0.96 |
+| wedding_couple, bride | 22% | 9 tiles: 0.89 | 13 tiles: 0.94 | 17 tiles: 0.97 | 22 tiles: 0.98 |
+| couple_garlands, man | 33% | 13 tiles: 0.92 | 20 tiles: 0.96 | 26 tiles: 0.97 | 33 tiles: 0.97 |
+| couple_garlands, woman | 25% | 10 tiles: 0.88 | 15 tiles: 0.93 | 20 tiles: 0.96 | 25 tiles: 0.95 |
+| family_of_three, mother | 14% | 5 tiles: 0.69 | 8 tiles: 0.83 | 11 tiles: 0.93 | 14 tiles: 0.95 |
+| family_of_three, father | 14% | 6 tiles: 0.70 | 8 tiles: 0.85 | 11 tiles: 0.94 | 14 tiles: 0.97 |
+| family_of_three, child | 15% | 6 tiles: 0.78 | 9 tiles: 0.90 | 12 tiles: 0.96 | 15 tiles: 0.97 |
+| family_bench, man_left | 10% | 4 tiles: 0.43 | 6 tiles: 0.72 | 8 tiles: 0.83 | 10 tiles: 0.91 |
+| family_bench, man_middle | 10% | 4 tiles: 0.59 | 6 tiles: 0.79 | 8 tiles: 0.88 | 10 tiles: 0.93 |
+| family_bench, woman | 11% | 4 tiles: 0.56 | 7 tiles: 0.81 | 9 tiles: 0.89 | 11 tiles: 0.94 |
+| family_bench, girl | 8% | 3 tiles: 0.44 | 5 tiles: 0.73 | 6 tiles: 0.76 | 8 tiles: 0.85 |
+| graduation_group, grandfather | 9% | 4 tiles: 0.47 | 6 tiles: 0.59 | 8 tiles: 0.78 | 9 tiles: 0.87 |
+| graduation_group, grandmother | 10% | 4 tiles: 0.60 | 6 tiles: 0.75 | 8 tiles: 0.83 | 10 tiles: 0.90 |
+| graduation_group, girl | 10% | 4 tiles: 0.58 | 6 tiles: 0.74 | 8 tiles: 0.85 | 10 tiles: 0.91 |
+| graduation_group, graduate | 9% | 4 tiles: 0.58 | 5 tiles: 0.63 | 7 tiles: 0.80 | 9 tiles: 0.83 |
+| graduation_group, brother | 10% | 4 tiles: 0.54 | 6 tiles: 0.71 | 8 tiles: 0.85 | 10 tiles: 0.94 |
+| graduation_group, woman | 10% | 4 tiles: 0.49 | 6 tiles: 0.76 | 8 tiles: 0.87 | 10 tiles: 0.92 |
