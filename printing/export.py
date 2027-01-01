@@ -9,7 +9,9 @@ From a MosaicConfig to files that are ready to print:
 The mosaic itself is made by the normal pipeline.
 """
 
+import contextlib
 import ctypes
+import io
 import os
 import sys
 from dataclasses import dataclass, replace
@@ -26,7 +28,7 @@ from mosaica.printing.layout import MM_PER_INCH, crop_preview, paper_size, plan_
 
 # Fewer pixels of an original than this for every printed inch look soft from close by.
 ENOUGH_DPI = 150
-LOWEST_DPI, HIGHEST_DPI = 72, 1200
+LOWEST_DPI, HIGHEST_DPI = 30, 1200  # so low only for a quick preview
 
 # Memory needed, a bit more than measured: see docs/family_results.md
 BYTES_PER_PIXEL = 10
@@ -117,12 +119,32 @@ def prepare_print(config, options):
     return config, photo, layout
 
 
+def prepare_preview(config, options):
+    """
+    Like prepare_print(), but for a small page where each tile has the size of a cell. Those
+    tiles are needed anyway to choose them, so no others have to be cut. The grid is the same.
+    """
+    with contextlib.redirect_stdout(io.StringIO()):  # the same messages come again below
+        tiny, _, layout = prepare_print(config, replace(options, dpi=LOWEST_DPI))
+    rows = round(tiny.output_size[1] / (tiny.output_size[0] / tiny.tiles_across) * config.tile_width / config.tile_height)
+    tile_size = max(tiny.output_size[0] / tiny.tiles_across / config.tile_width,
+                    tiny.output_size[1] / rows / config.tile_height)
+    dpi = int(LOWEST_DPI * 0.99 / tile_size)  # 0.99: rounding must not make a tile a pixel larger
+    return prepare_print(config, replace(options, dpi=max(LOWEST_DPI, min(dpi, options.dpi))))
+
+
+def whole_page(mosaic, layout):
+    """The mosaic with its white border, if it has one."""
+    if not layout.has_border:
+        return mosaic
+    page = Image.new("RGB", layout.page_pixels, "white")
+    page.paste(mosaic, ((page.width - mosaic.width) // 2, (page.height - mosaic.height) // 2))
+    return page
+
+
 def finish_print(mosaic, config, renderer, photo, layout):
     """Saves the PNG and the PDF, and reports sizes in mm and originals that are too small."""
-    page = mosaic
-    if layout.has_border:
-        page = Image.new("RGB", layout.page_pixels, "white")
-        page.paste(mosaic, ((page.width - mosaic.width) // 2, (page.height - mosaic.height) // 2))
+    page = whole_page(mosaic, layout)
     base = os.path.splitext(config.output_path)[0]
     save_png(page, f"{base}.png", layout.dpi)
     save_pdf(page, f"{base}.pdf", layout.paper, layout.bleed)
@@ -131,8 +153,12 @@ def finish_print(mosaic, config, renderer, photo, layout):
         print(f"[print] {message}")
 
 
-def report_sizes(config, renderer, photo, layout):
-    """Messages about the printed sizes, and about originals with too few pixels for them."""
+def report_sizes(config, renderer, photo, layout, print_dpi=None):
+    """
+    Messages about the printed sizes, and about originals with too few pixels for them.
+    print_dpi: if this is a preview, the DPI of the real print.
+    """
+    enough = min(ENOUGH_DPI, print_dpi or layout.dpi)
     mm_per_pixel = MM_PER_INCH / layout.dpi
     columns, _ = renderer.grid_size
     mosaic_width = config.output_size[0] * mm_per_pixel
@@ -142,16 +168,16 @@ def report_sizes(config, renderer, photo, layout):
                 + (f", a starred photo {renderer.large_size * tile:.0f} mm" if renderer.large_photos else "")]
 
     def too_few(pixels, mm):
-        return pixels / (mm / MM_PER_INCH) < min(ENOUGH_DPI, layout.dpi)
+        return pixels / (mm / MM_PER_INCH) < enough
 
     if too_few(photo.width, mosaic_width):
-        messages.append(f"the main photo has only {photo.width * MM_PER_INCH / mosaic_width:.0f} pixels per inch at this "
+        messages.append(f"warning: the main photo has only {photo.width * MM_PER_INCH / mosaic_width:.0f} pixels per inch at this "
                         f"size ({ENOUGH_DPI} or more is better), so the faint copy of it on top will be soft. The "
                         "tiles are not affected")
     small = [renderer.photos[large.photo] for large in renderer.large_photos
              if too_few(large.picture.info["original_width"], large.size * tile)]
     if small:
-        messages.append(f"too small to be sharp as a large starred photo: {', '.join(small)}")
+        messages.append(f"warning: too small to be sharp as a large starred photo: {', '.join(small)}")
 
     # The closest crop that could have been used has the fewest pixels.
     shape, part = config.tile_width / config.tile_height, SMALL_CROP if config.crops > 1 else 1
@@ -161,6 +187,6 @@ def report_sizes(config, renderer, photo, layout):
         if too_few(part * min(width, height * shape), tile):
             small.append(name)
     if small:
-        messages.append(f"too small to be sharp even as a tile: {', '.join(small)}")
+        messages.append(f"warning: too small to be sharp even as a tile: {', '.join(small)}")
     return messages
 

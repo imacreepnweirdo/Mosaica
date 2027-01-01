@@ -88,6 +88,13 @@ def find_faces(photo):
     return sorted(faces, key=lambda face: -face.width)
 
 
+def faces_key(path):
+    """The name of the cache entry with the faces in this file."""
+    with open(path, "rb") as f:
+        contents = hashlib.sha1(f.read()).hexdigest()
+    return f"faces_{contents}_{FACES_VERSION}_{PHOTO_LOADING_VERSION}"
+
+
 def faces_in_file(path, cache_dir=None, photo=None):
     """
     find_faces() for a photo file. The answer is kept in cache_dir, if given,
@@ -95,10 +102,7 @@ def faces_in_file(path, cache_dir=None, photo=None):
 
     photo: the opened picture, if the caller already has it.
     """
-    with open(path, "rb") as f:
-        contents = hashlib.sha1(f.read()).hexdigest()
-    key = f"faces_{contents}_{FACES_VERSION}_{PHOTO_LOADING_VERSION}"
-
+    key = faces_key(path)
     faces = cache.load(cache_dir, key) if cache_dir else None
     if faces is None:
         faces = find_faces(photo or open_photo(path))

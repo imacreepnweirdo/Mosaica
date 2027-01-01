@@ -80,7 +80,7 @@ def choose_small_tiles(faces, across):
     small_tiles = 2 * across * narrowest
     if small_tiles < ENOUGH_TILES:
         messages.append(
-            f"even so, the smallest face is only {small_tiles:.0f} of these small tiles wide and will be hard to "
+            f"warning: even so, the smallest face is only {small_tiles:.0f} of these small tiles wide and will be hard to "
             f"recognise. Crop the photo closer to the people, to {100 * small_tiles / ENOUGH_TILES:.0f}% of its width "
             f"or less, or make a larger print with at least {math.ceil(ENOUGH_TILES / 2 / narrowest)} tiles across")
     return tuple(head(face) for face in small), messages

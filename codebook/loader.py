@@ -85,7 +85,9 @@ def _make_codebook(paths, tile_width, tile_height, crops, shape, use_faces, cach
     photos, problems = [], []
     first_with = {}  # fingerprint of a file's contents -> the photo that had them first
 
-    for path in paths:
+    for number, path in enumerate(paths, start=1):
+        if number % 10 == 0:
+            print(f"[codebook] reading photo {number} of {len(paths)}")
         name = os.path.basename(path)
         with open(path, "rb") as f:
             fingerprint = hashlib.sha1(f.read()).hexdigest()

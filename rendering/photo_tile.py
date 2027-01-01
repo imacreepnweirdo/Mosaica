@@ -73,7 +73,7 @@ class PhotoTileRenderer(Renderer):
             print(f"[large] {number}: {self.photos[large.photo]} at column {large.column + 1}, row {large.row + 1}")
         too_many = [self.photos[photo] for (photo, _), place in zip(self.starred, places) if not place]
         if too_many:
-            print(f"[large] only {len(self.large_photos)} of the {len(self.starred)} starred photos fit beside the "
+            print(f"[large] warning: only {len(self.large_photos)} of the {len(self.starred)} starred photos fit beside the "
                   f"faces, even at the smallest size. These stay normal tiles: {', '.join(too_many)}. To fit more, use more --tiles-across.")
         covered = {cell for large in self.large_photos for cell in large.cells()}
 
@@ -82,7 +82,7 @@ class PhotoTileRenderer(Renderer):
         small_photos = len(self.photos) - len(self.large_photos)
         if self.photo_order is not None and small_photos > places:
             across = math.ceil(on_face.shape[1] * math.sqrt(small_photos / max(places, 1)))
-            print(f"[photos] too many photos: {small_photos} photos need a tile, but there are only {places} tiles "
+            print(f"[photos] warning: too many photos: {small_photos} photos need a tile, but there are only {places} tiles "
                   f"away from the faces. Up to {small_photos - places} photos will be missing, the last ones in the "
                   f"order. To fit all, use about --tiles-across {across}, or fewer photos.")
         return covered
