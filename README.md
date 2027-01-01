@@ -7,7 +7,7 @@ Two rendering modes share one pipeline:
 - **`color` mode** — each grid cell is redrawn as a flat square of its own average color (a painterly / pixel-art effect). No codebook needed.
 - **`photo` mode** — each grid cell is replaced by the closest-matching real photo from a folder you provide (a true photomosaic), using one of three matching strategies (see below).
 
-There is also a small [local web page](#web-demo) for trying it without the command line.
+There is also a small [local web page](#web-page) for trying it without the command line.
 
 ![Target, original matcher, and the improved matcher](docs/before_after.jpg)
 
@@ -82,11 +82,12 @@ mosaica/
               face_check.py (detected faces against hand-marked ones)
   printing/   layout.py (paper, crop), files.py (PNG and PDF), export.py (ties them to the pipeline),
               real_test.py (an A3 print and a test sheet from one private folder)
-  web/        app.py, templates/index.html (local demo)
+  web/        app.py (answers the browser), jobs.py (private folders, limits, deletion), photos.py (uploads),
+              maker.py and make.py (run the pipeline for a job), templates/, static/ (the page)
   examples/   inspect_embedding.py, fetch_codebook_images.py
   cli.py      argparse entry point
   tests/      test_smoke.py, test_batching.py, test_options.py, test_crops.py, test_metrics.py,
-              test_web.py, test_photos.py, test_faces.py, test_grid_plan.py, test_small_tiles.py,
+              test_web.py, test_jobs.py, test_photos.py, test_faces.py, test_grid_plan.py, test_small_tiles.py,
               test_order.py, test_copies.py, test_large_photos.py, test_every_photo.py,
               test_soft_order.py, test_printing.py, test_fetch.py, test_family_targets.py
 ```
@@ -397,13 +398,34 @@ python -m mosaica.faces.fetch_model
 
 It finds faces from about 1% of the picture's width, in about 0.2 seconds per photo on a laptop, and the answers are cached. It can miss faces that lie on their side, are half hidden, or are seen from the side in the dark. Without the model or OpenCV, a message says what is missing and everything else works as before.
 
-### Web demo
+### Web page
 
 ```bash
-python -m mosaica.web.app --codebook-dir photos/
+python -m mosaica.web.app
 ```
 
-Then open <http://127.0.0.1:5000>. Upload a photo, set the options, and compare the result side by side with synchronized zoom. It is meant for your own computer only: it listens on 127.0.0.1, refuses requests from other web sites, limits upload and output size, and uses the codebook folder given at startup. Uploaded photos and results are kept in a temporary folder that is deleted when the server stops normally.
+Then open <http://127.0.0.1:5000> in a browser on the same computer.
+
+1. Choose the main photo, and add up to 200 tile photos (JPEG, PNG, WebP, BMP or HEIC). Files that cannot be used and copies of the same photo are left out, and the page says why.
+2. Star the photos that must be large. Change the order by dragging, or with the ↑ and ↓ buttons.
+3. Choose the print size, normal or larger tiles, how strongly the main photo shows on top, and the size of the starred photos. Everything else is under "Advanced".
+4. Make a preview, then the print file. The preview has fewer pixels, but the same tiles in the same places. Tile sizes in mm and warnings about faces and photo quality are shown with it.
+
+**Privacy.** The page only listens on 127.0.0.1, so other computers cannot reach it, and it refuses requests from other web sites. Each mosaic has its own folder with a random name, which holds the photos, thumbnails, faces, cached tiles and results. File names from the browser are only shown, never used as a path, and the browser is told not to keep copies. "Delete everything" deletes that folder, also while a mosaic is being made.
+
+| option | default | meaning |
+|---|---|---|
+| `--delete-after HOURS` | 24 | delete a mosaic and all its photos this long after the last change, also after a restart or a crash |
+| `--jobs-dir FOLDER` | `mosaica_jobs` in the temporary folder | where the photos are kept |
+| `--port` | 5000 | |
+
+**Limits** (at the top of `web/jobs.py` and `web/photos.py`): 50 MB and 60 million pixels per file; 200 photos and 2 GB per mosaic; 8 GB and 20 mosaics in total; 1 GB of the disk stays free. Photos are opened one at a time. One mosaic is made at a time, in a separate program that can be stopped at once.
+
+Good to know:
+
+- While the server is not running, nothing can be deleted. What is too old is deleted at the next start.
+- Deleting is normal deleting: special software may still recover files from the disk. Files you downloaded are yours to delete.
+- There is no login. Other people who use this computer at the same time can open the page, but not your mosaic without its random name.
 
 ### Inspecting embeddings directly
 
@@ -439,7 +461,8 @@ python -m mosaica.tests.test_batching   # batching never changes the result
 python -m mosaica.tests.test_options    # avoidance, variety, color shift, tile size, tiles across, overlay, threshold, defaults
 python -m mosaica.tests.test_crops      # several tiles from one photo, random fill order
 python -m mosaica.tests.test_metrics    # quality scores on cases with known answers
-python -m mosaica.tests.test_web        # web demo
+python -m mosaica.tests.test_jobs       # web page: private folders, limits, deletion, uploads
+python -m mosaica.tests.test_web        # web page: the whole way, stopping, deleting, a crash
 python -m mosaica.tests.test_order      # order from a list, dates or names
 python -m mosaica.tests.test_copies     # photos that were saved again count as one
 python -m mosaica.tests.test_every_photo    # each photo is used, and what happens with too many
