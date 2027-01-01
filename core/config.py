@@ -31,6 +31,10 @@ class MosaicConfig:
     overlay: float = 0.2  # 0 to 0.3: how much of the target to blend over the finished mosaic
     output_tile_width: Optional[int] = None  # how big each cell is drawn; None = same as the cell
 
+    # For prints, filled in by printing/export.py; see run_mosaic() in core/pipeline.py
+    output_size: Optional[tuple] = None
+    cut_off: tuple = (0, 0)
+
     # photo mode only
     codebook_dir: Optional[str] = None
     crops: int = 7  # the most tiles to cut from one photo; 1 = use each photo whole
@@ -76,7 +80,10 @@ def _large_picture(config, name, use_faces, size):
     photo = open_photo(path)
     faces = faces_in_file(path, config.cache_dir if config.use_cache else None, photo) if use_faces else []
     width, height = config.output_tile_size
-    return cut_centered(photo, width / height, faces).resize((size * width, size * height), Image.LANCZOS)
+    crop = cut_centered(photo, width / height, faces)
+    picture = crop.resize((size * width, size * height), Image.LANCZOS)
+    picture.info["original_width"] = crop.width  # to see later if that is enough for a print
+    return picture
 
 
 def build_renderer(config: MosaicConfig, embedding_extractor=None):
@@ -99,7 +106,7 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         from mosaica.core.photo import photo_size
         from mosaica.faces.detector import can_find_faces
         from mosaica.matching.strategies import build_avoidance
-        from mosaica.rendering.large_photos import size_in_cells
+        from mosaica.rendering.large_photos import SMALLEST, size_in_cells
         from mosaica.rendering.photo_tile import PhotoTileRenderer
 
         # Matching compares cells with tiles of the same size. Drawing can use
@@ -117,8 +124,10 @@ def build_renderer(config: MosaicConfig, embedding_extractor=None):
         order = order_photos(codebook.photos, codebook.dates, config.photo_list, codebook.copies)
         for message in order.messages:
             print(f"[order] {message}")
-        columns = config.tiles_across or photo_size(config.target_path)[0] * config.enlargement // config.tile_width
-        large_size = size_in_cells(config.large_photo_percent, columns)
+        large_size = SMALLEST
+        if order.starred:
+            columns = config.tiles_across or photo_size(config.target_path)[0] * config.enlargement // config.tile_width
+            large_size = size_in_cells(config.large_photo_percent, columns)
         starred = [(number, _large_picture(config, codebook.photos[number], how_to_cut["use_faces"], large_size))
                    for number in order.starred]
 

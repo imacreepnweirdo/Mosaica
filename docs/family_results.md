@@ -139,6 +139,23 @@ Averages over three targets only (old_man, wedding_couple, family_of_three), wit
 - **Using every photo is free here**, because only about one photo was missing and it changes one tile. With many unused photos it would cost more.
 - **The soft order has a price at every strength.** At 0.5 it is small in the faces, but the color error far away grows by about a tenth. It stays off by default.
 
+## Starred photos
+
+The 12 starred photos on family_bench (120 across), on old_man and wedding_couple (100 across). Color error is the average Lab distance to the picture below them.
+
+| target | color error, best color only | color error, spread out (default) |
+|---|---|---|
+| family_bench | 20.7 | 23.6 |
+| old_man | 28.3 | 32.5 |
+| wedding_couple | 24.7 | 26.6 |
+
+- Spreading them costs 2 to 4 Lab, and every photo is easier to find. On old_man the face fills most of the picture, so they stay near the edges.
+
+## Prints
+
+- family_bench on A3 with 3 mm bleed: Windows' PDF reader measures 426.00 x 303.00 mm, and 420.00 x 297.00 mm after cutting. The PNG is 425.96 x 303.02 mm, because it has whole pixels.
+- Most memory used: 411 MB for A3 (18 megapixels), 439 MB for 16x24 inches (35 megapixels). The check before a print asks for 350 MB plus 10 bytes per pixel, because originals from phones are larger than the test photos.
+
 ## Copies of one photo
 
 Photos are compared as 64 x 64 pictures, on 42 test photos that were saved again at five sizes, and on every pair of the test photos:

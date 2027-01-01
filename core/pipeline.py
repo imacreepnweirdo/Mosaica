@@ -11,6 +11,8 @@ per cell. Renderers without render_batch() (ColorBlockRenderer) fall back to
 the simple per-cell path automatically; nothing about them needs to change.
 """
 
+import math
+
 import numpy as np
 from PIL import Image
 
@@ -54,7 +56,7 @@ def run_config(config, renderer, **options):
     run_mosaic() with everything a MosaicConfig says, so that no option can be
     forgotten in one of the places that make mosaics.
 
-    options: what is not about the look: batch_size, max_output_pixels, progress.
+    options: what is not about the look: batch_size, max_output_pixels, progress, photo, save.
     """
     if config.tiles_across == "auto":
         raise ValueError("plan_grid() in faces/grid_plan.py must turn \"auto\" into a number first")
@@ -62,13 +64,15 @@ def run_config(config, renderer, **options):
                       config.enlargement, output_tile_size=config.output_tile_size,
                       tiles_across=config.tiles_across, overlay=config.overlay,
                       fill_order=config.fill_order, seed=config.seed,
-                      small_tile_areas=config.small_tile_areas, target_faces=config.target_faces, **options)
+                      small_tile_areas=config.small_tile_areas, target_faces=config.target_faces,
+                      output_size=config.output_size, cut_off=config.cut_off, **options)
 
 
 def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enlargement=1,
                batch_size=DEFAULT_BATCH_SIZE, output_tile_size=None,
                max_output_pixels=DEFAULT_MAX_OUTPUT_PIXELS, progress=None, tiles_across=None, overlay=0.0,
-               fill_order="rows", seed=0, small_tile_areas=(), target_faces=None):
+               fill_order="rows", seed=0, small_tile_areas=(), target_faces=None,
+               output_size=None, cut_off=(0, 0), photo=None, save=True):
     """
     tile_width, tile_height: size of one cell in the target.
     output_tile_size: (width, height) each cell is drawn at. Default: the cell size.
@@ -80,18 +84,25 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
     small_tile_areas: boxes around faces that need 2 x 2 smaller tiles in place of each one, as
         parts of the target. See split_cells() in grid.py.
     target_faces: boxes around all faces. Large photos keep away from them.
+    output_size: exact (width, height) of the finished picture, for a print. A tile is then not always a
+        whole number of pixels wide, so some are drawn one pixel smaller than others.
+    cut_off: the part of the width and of the height that is cut off at each edge after printing.
+    photo: the target, if it is already opened (and perhaps cropped). Then target_path is not read.
+    save: False = only return the picture. A print is saved with its size in mm by printing/export.py.
     """
-    out_width, out_height = plan_output_size(
-        target_path, tile_width, tile_height, enlargement, output_tile_size, max_output_pixels, tiles_across)
-    output_tile_size = output_tile_size or (tile_width, tile_height)
+    if output_size is None:
+        output_size = plan_output_size(
+            target_path, tile_width, tile_height, enlargement, output_tile_size, max_output_pixels, tiles_across)
+    out_width, out_height = output_size
 
-    photo = open_photo(target_path)
+    photo = photo or open_photo(target_path)
     target = photo
     target_size = grid.gridded_size(photo.width, photo.height, tile_width, tile_height, enlargement, tiles_across)
     if target_size != photo.size:
         target = photo.resize(target_size, Image.LANCZOS)
 
     grid_width, grid_height = grid.grid_dimensions(target.width, target.height, tile_width, tile_height)
+    output_tile_size = out_width / grid_width, out_height / grid_height
     print(f"[pipeline] target {target.width}x{target.height} -> grid {grid_width}x{grid_height}"
           f" -> output {out_width}x{out_height} ({out_width * out_height / 1e6:.1f} megapixels)")
 
@@ -106,7 +117,12 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
     for cell in cells:
         if cell.part is not None:
             on_face[cell.gy, cell.gx] = True
-    covered_cells = renderer.plan_layout(grid.cell_colors(target, tile_width, tile_height), on_face)
+    # Nothing that must be seen goes in the cells that are cut off after printing.
+    margin_x, margin_y = math.ceil(cut_off[0] * grid_width), math.ceil(cut_off[1] * grid_height)
+    on_face[:margin_y] = on_face[grid_height - margin_y:] = True
+    on_face[:, :margin_x] = on_face[:, grid_width - margin_x:] = True
+    covered_cells = renderer.plan_layout(
+        grid.cell_colors(target, tile_width, tile_height), on_face, max(margin_x, margin_y))
     cells = [cell for cell in cells if (cell.gx, cell.gy) not in covered_cells]
 
     if fill_order == "random":
@@ -136,8 +152,9 @@ def run_mosaic(target_path, output_path, renderer, tile_width, tile_height, enla
     add_overlay(output, photo, overlay, covered)
     renderer.draw_large_photos(output)  # after the overlay, so they stay as they are
 
-    output.save(output_path)
-    print(f"[pipeline] saved -> {output_path}")
+    if save:
+        output.save(output_path)
+        print(f"[pipeline] saved -> {output_path}")
     return output
 
 
@@ -146,14 +163,20 @@ def print_progress(done, total):
 
 
 def paste_tile(output, patch, cell, output_tile_size):
-    """Put a drawn tile in its place. Quarters of a cell get it at half the size."""
-    width, height = output_tile_size
-    left, top = cell.gx * width, cell.gy * height
+    """
+    Put a drawn tile in its place. Quarters of a cell get it at half the size.
+    output_tile_size need not be whole numbers: each edge then goes to the nearest pixel.
+    """
+    left, top = round(cell.gx * output_tile_size[0]), round(cell.gy * output_tile_size[1])
+    width = round((cell.gx + 1) * output_tile_size[0]) - left
+    height = round((cell.gy + 1) * output_tile_size[1]) - top
     if cell.part is not None:  # a quarter of a cell
         small_width, small_height = (width + 1) // 2, (height + 1) // 2  # an odd size: one pixel overlaps
         patch = patch.resize((small_width, small_height), Image.LANCZOS)
         left += (cell.part % 2) * (width - small_width)
         top += (cell.part // 2) * (height - small_height)
+    elif patch.size != (width, height):  # a pixel too large
+        patch = patch.crop((0, 0, width, height))
     output.paste(patch, (left, top))
 
 

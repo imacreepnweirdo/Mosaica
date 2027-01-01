@@ -14,6 +14,8 @@ from mosaica.core.overlay import MAX_OVERLAY
 from mosaica.core.photo import PhotoError
 from mosaica.core.pipeline import DEFAULT_BATCH_SIZE, DEFAULT_MAX_OUTPUT_PIXELS, plan_output_size, run_config
 from mosaica.faces.grid_plan import plan_grid
+from mosaica.printing.export import PrintOptions, finish_print, prepare_print
+from mosaica.printing.layout import PAPERS
 from mosaica.rendering.large_photos import numbered_preview
 
 
@@ -66,6 +68,20 @@ def main(arguments=None):
     parser.add_argument("--split-faces", action=argparse.BooleanOptionalAction,
                          help="put 2 x 2 smaller tiles in place of each one on faces that would be less than 15 "
                               "tiles wide. Default: only with --tiles-across auto.")
+
+    # prints, photo mode only
+    parser.add_argument("--print-size", help=f"make files that are ready to print, a PNG and a PDF named like --output: "
+                        f"{', '.join(PAPERS)} (inches), or your own size such as 300x400mm or 10x14in")
+    parser.add_argument("--orientation", choices=["auto", "portrait", "landscape"], default=PrintOptions.orientation,
+                        help="with --print-size. auto: like the target photo")
+    parser.add_argument("--fit", choices=["crop", "border"], default=PrintOptions.fit,
+                        help="with --print-size. crop: fill the page, without cutting a face. border: the whole photo, "
+                             "with white around it")
+    parser.add_argument("--dpi", type=int, default=PrintOptions.dpi, help="with --print-size: pixels per printed inch")
+    parser.add_argument("--bleed", type=float, default=PrintOptions.bleed, metavar="MM",
+                        help="with --print-size: add this many mm at each edge, which the print shop cuts off. Often 3.")
+    parser.add_argument("--border", type=float, default=PrintOptions.border, metavar="MM",
+                        help="with a white border: its smallest width in mm")
 
     # photo mode only
     parser.add_argument("--codebook-dir", default=None, help="Folder of images to use as tiles (photo mode)")
@@ -147,6 +163,9 @@ def main(arguments=None):
         parser.error("--split-faces does not work with --no-faces or --tiles-across 0")
     if args.photo_list and not is_photo or args.numbered_preview and not args.photo_list:
         parser.error("--photo-list needs --mode photo, and --numbered-preview needs --photo-list")
+    if args.print_size and not (is_photo and args.tiles_across and args.output_tile_width is None):
+        parser.error("--print-size needs --mode photo, and chooses the size of the tiles itself: leave out "
+                     "--output-tile-width and --tiles-across 0")
     if not 0 < args.large_photos <= 30:
         parser.error("--large-photos must be more than 0 and at most 30 percent")
     if not 0 <= args.soft_order <= 1:
@@ -191,15 +210,23 @@ def main(arguments=None):
     )
 
     max_output_pixels = args.max_output_megapixels * 1e6
+    photo = None
     try:
-        config, messages = plan_grid(config)
-        for message in messages:
-            print(f"[grid] {message}")
-        # Check the size first: preparing the codebook can be slow.
-        plan_output_size(config.target_path, config.tile_width, config.tile_height, config.enlargement,
-                         config.output_tile_size, max_output_pixels, config.tiles_across)
+        if args.print_size:
+            config, photo, layout = prepare_print(config, PrintOptions(
+                args.print_size, args.orientation, args.fit, args.bleed, args.border, args.dpi))
+        else:
+            config, messages = plan_grid(config)
+            for message in messages:
+                print(f"[grid] {message}")
+            # Check the size first: preparing the codebook can be slow.
+            plan_output_size(config.target_path, config.tile_width, config.tile_height, config.enlargement,
+                             config.output_tile_size, max_output_pixels, config.tiles_across)
         renderer = build_renderer(config)
-        mosaic = run_config(config, renderer, batch_size=args.batch_size, max_output_pixels=max_output_pixels)
+        mosaic = run_config(config, renderer, batch_size=args.batch_size, max_output_pixels=max_output_pixels,
+                            photo=photo, save=not args.print_size)
+        if args.print_size:
+            finish_print(mosaic, config, renderer, photo, layout)
     except PhotoError as error:  # tile photos with problems are skipped, so this is always the target
         parser.error(f"the target photo {config.target_path} cannot be used: {error}")
     except ValueError as error:

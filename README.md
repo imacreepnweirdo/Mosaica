@@ -80,13 +80,15 @@ mosaica/
               family_targets.py (test targets and customer set for the gift product), face_boxes.json,
               family_eval.py (scores for those targets), family_pictures.py (comparison pictures),
               face_check.py (detected faces against hand-marked ones)
+  printing/   layout.py (paper, crop), files.py (PNG and PDF), export.py (ties them to the pipeline),
+              real_test.py (an A3 print and a test sheet from one private folder)
   web/        app.py, templates/index.html (local demo)
   examples/   inspect_embedding.py, fetch_codebook_images.py
   cli.py      argparse entry point
   tests/      test_smoke.py, test_batching.py, test_options.py, test_crops.py, test_metrics.py,
               test_web.py, test_photos.py, test_faces.py, test_grid_plan.py, test_small_tiles.py,
               test_order.py, test_copies.py, test_large_photos.py, test_every_photo.py,
-              test_soft_order.py, test_fetch.py, test_family_targets.py
+              test_soft_order.py, test_printing.py, test_fetch.py, test_family_targets.py
 ```
 
 ## Status
@@ -200,6 +202,27 @@ Each starred photo is drawn from its original file, centered on its faces, with 
 **Every photo appears at least once**, and a large one counts. Photos that never fit best are added as a whole, not as a close crop, where they change the colors least, but not on a face in the target. If there are more photos than room, the run says so before it starts drawing, leaves out the last ones in the order, and tells how many tiles across would be enough.
 
 Without a list, photos are ordered by the date they were taken, then by file name, with 2 before 10. The run says which way was used.
+
+### Prints
+
+```bash
+python -m mosaica.cli --mode photo --target in.jpg --output print.png --codebook-dir photos/ --print-size A3 --bleed 3
+```
+
+This saves `print.png` and `print.pdf`, both sRGB, at the exact size: A4, A3, 12x18 or 16x24 inches, or your own, such as `300x400mm` or `10x14in`. It also saves `print_crop.jpg`, before the drawing starts.
+
+- **Shape.** If the photo's shape does not match the paper, part of it is cropped away, but never through a face, and no important face is lost. The preview shows what is left. If that is not possible, or with `--fit border`, the whole photo is used with a white border.
+- **Bleed** is a strip that the print shop cuts off. It comes on top of the paper's size, and the PDF says where to cut. No starred photo lies in it.
+- **Detail.** Tiles and starred photos are made from the original files for this size. The run reports their printed size in mm, and names originals with fewer than 150 pixels per inch.
+- **Too large?** If the computer has too little free memory, the run stops before it starts and says what would work.
+
+To try everything on one family's photos, put `main.jpg`, a folder `photos` and maybe `photos.json` in a folder outside this project, and run:
+
+```bash
+python -m mosaica.printing.real_test D:\mosaica_private
+```
+
+It makes an A3 print and an A4 test sheet with the same face at its real size with 60, 100 and 120 tiles across. Everything made from the photos, also the cache, stays inside that folder.
 
 Measurements and tradeoffs: [docs/family_results.md](docs/family_results.md). For the looks from before, see [Usage](#usage).
 
@@ -317,6 +340,9 @@ python -m mosaica.cli --mode photo --target in.jpg --output out.png --codebook-d
 | `--enlargement` | 1 | with `--tiles-across 0`: enlarge the target first, for more tiles |
 | `--crops` | 7 | cut up to this many tiles from each photo, 1 to 7: the whole photo, then closer crops |
 | `--photo-list` | none | JSON file with the photos in order; starred ones are drawn large (see [Order and large photos](#order-and-large-photos)) |
+| `--print-size` | none | `A4`, `A3`, `12x18`, `16x24` (inches) or your own size: make a PNG and a PDF for it (see [Prints](#prints)) |
+| `--orientation`, `--fit` | auto, crop | with `--print-size`: `portrait` or `landscape`; `border` keeps the whole photo |
+| `--dpi`, `--bleed`, `--border` | 300, 0, 10 | with `--print-size`: pixels per inch; mm of bleed; smallest width in mm of a white border |
 | `--large-photos` | 5 | with `--photo-list`: width of a starred photo in percent of the picture's width |
 | `--numbered-preview` | none | with `--photo-list`: also save a small copy with numbers on the large photos |
 | `--soft-order` | 0 | 0 to 1: how strongly early photos go to the left and late ones to the right; costs quality |
@@ -418,6 +444,7 @@ python -m mosaica.tests.test_order      # order from a list, dates or names
 python -m mosaica.tests.test_copies     # photos that were saved again count as one
 python -m mosaica.tests.test_every_photo    # each photo is used, and what happens with too many
 python -m mosaica.tests.test_soft_order     # early photos to the left, late ones to the right
+python -m mosaica.tests.test_printing       # paper, crop, border, exact size of the PNG and the PDF
 python -m mosaica.tests.test_large_photos   # starred photos: places, drawing, tiles around them
 python -m mosaica.tests.test_photos     # rotation, color profiles, HEIC, bad files, old caches
 python -m mosaica.tests.test_faces      # face detection, on drawn faces

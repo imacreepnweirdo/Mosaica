@@ -139,4 +139,4 @@ def plan_grid(config, photo=None):
     print_sizes = (f"one tile is {on_a3:.1f} mm wide on an A3 print and {on_wide_print:.1f} mm on a print "
                    "16 inches wide")
     return replace(config, tiles_across=across, small_tile_areas=areas), [
-        decision, print_sizes, *about_small_faces, *about_large_photos]
+        decision, *([] if config.output_size else [print_sizes]), *about_small_faces, *about_large_photos]
