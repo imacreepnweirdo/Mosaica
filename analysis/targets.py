@@ -53,20 +53,28 @@ def target_path(name):
 
 
 def codebook_without(name):
+    """Return a folder holding every photo except target `name`."""
+    wanted = [file_name for file_name in os.listdir(PHOTOS_DIR) if file_name != TARGETS[name]]
+    return link_photos(PHOTOS_DIR, wanted, f"without_{name}")
+
+
+def link_photos(source_dir, file_names, folder_name):
     """
-    Return a folder holding every photo except target `name`.
+    Make results/codebooks/<folder_name> hold exactly these photos.
 
     The files are hardlinks (a second name for the same data on disk), so
     these folders take almost no space.
     """
-    folder = os.path.join(RESULTS_DIR, "codebooks", f"without_{name}")
+    folder = os.path.join(RESULTS_DIR, "codebooks", folder_name)
     os.makedirs(folder, exist_ok=True)
 
-    for file_name in os.listdir(PHOTOS_DIR):
-        destination = os.path.join(folder, file_name)
-        if file_name == TARGETS[name] or os.path.exists(destination):
+    for file_name in set(os.listdir(folder)) - set(file_names):
+        os.remove(os.path.join(folder, file_name))  # left over from an older list; the original stays
+
+    for file_name in file_names:
+        source, destination = os.path.join(source_dir, file_name), os.path.join(folder, file_name)
+        if os.path.exists(destination):
             continue
-        source = os.path.join(PHOTOS_DIR, file_name)
         try:
             os.link(source, destination)
         except OSError:  # e.g. a drive that does not support hardlinks

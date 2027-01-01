@@ -10,11 +10,8 @@ Usage:
     # photos for a codebook, from one search
     python -m mosaica.examples.fetch_codebook_images --query "nature" --count 200 --out-dir photos
 
-    # the family test photos: many searches, listed in TEST_SEARCHES below
+    # the family test photos: the searches and family sets listed below
     python -m mosaica.examples.fetch_codebook_images --test-photos
-
-    # particular photos, by the number in their Pexels page address
-    python -m mosaica.examples.fetch_codebook_images --ids 1128318 1128316 --label "family set" --out-dir photos
 
 Notes:
     - Needs the packages `requests` and `python-dotenv`.
@@ -76,6 +73,20 @@ NO_PEOPLE_SEARCHES = [
     ("home cooked food", 3, 2),
     ("mountain sunset", 3, 2),
 ]
+
+# The same people in several photos, like a real customer's. Found by grouping
+# search results by photographer_id, then checked by eye: same faces, same shoot.
+FAMILY_SETS = {
+    "family set: South Asian family at home": [
+        9345633, 9345636, 9345661, 9345662, 9345663, 9345664, 9345666, 9345676,
+        9345678, 9345679, 9346141, 9346145, 9346147, 9346163, 9346171, 9346193],
+    "family set: outdoors with two babies": [
+        30266175, 30266176, 30266178, 30266184, 30266188, 30266199, 30266205, 30266211,
+        30266231, 30266236, 30266240],
+    "family set: Black family in the living room": [
+        12788352, 12788370, 12788381, 12788391, 12788396, 12788400, 12788466, 12788494,
+        12788505, 12788651, 12788680],
+}
 
 
 class RateLimitReached(Exception):
@@ -231,7 +242,7 @@ class Collector:
 
 
 def fetch_test_photos(collector):
-    """Run every test search that is not complete yet."""
+    """Run every test search that is not complete yet, then fetch the family sets."""
     done = {}  # (search term, orientation) -> photos we already have for it
     for entry in collector.manifest.values():
         orientation = "landscape" if entry["width"] >= entry["height"] else "portrait"
@@ -245,15 +256,16 @@ def fetch_test_photos(collector):
                 if missing > 0:
                     collector.search(term, missing, orientation, people, max_per_photographer=2)
 
+    for label, photo_ids in FAMILY_SETS.items():
+        collector.fetch_ids(photo_ids, label, people=True)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     what = parser.add_mutually_exclusive_group(required=True)
     what.add_argument("--query", help="Search term, e.g. 'nature', 'city', 'faces'")
     what.add_argument("--test-photos", action="store_true", help="Download the family test photos")
-    what.add_argument("--ids", type=int, nargs="+", help="Download these photo ids")
     parser.add_argument("--count", type=int, default=100, help="With --query: how many images (default: 100)")
-    parser.add_argument("--label", default="chosen by id", help="With --ids: search term to note in the manifest")
     parser.add_argument("--out-dir", default=None,
                          help="Folder to save into (default: photos/, or examples/test_photos/ with --test-photos)")
     parser.add_argument("--size", choices=["large", "large2x"], default=None,
@@ -275,8 +287,6 @@ def main():
     try:
         if args.test_photos:
             fetch_test_photos(collector)
-        elif args.ids:
-            collector.fetch_ids(args.ids, args.label)
         else:
             collector.search(args.query, args.count)
     except RateLimitReached:
