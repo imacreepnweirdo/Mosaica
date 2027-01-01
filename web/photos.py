@@ -110,6 +110,7 @@ def add_photo(job, upload, name):
     job.data["next_number"] += 1
     if not same:
         photos.append(photo)
+        forget_tiles(job)  # they are kept for a whole set of photos, and this is a new set
         _sort(job)
         return None
     # This one is larger, so it takes the place of the other one.
