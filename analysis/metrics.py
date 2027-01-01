@@ -22,8 +22,8 @@ Numbers that describe how good a mosaic is.
                            original photos, in Lab. 0 means untouched.
 
 Those blur by a number of CELLS, so a finer grid is also judged with a finer
-blur, and two grids cannot be compared. width_scores() and face_scores() are
-for that: they blur by a fixed part of the picture or the face, like looking
+blur, and two grids cannot be compared. width_scores() and face_structure()
+are for that: they blur by a fixed part of the picture or the face, like looking
 at the same print from the same spot, however many tiles it has.
 
   wide_near / wide_far     color error, blurred by 1/200 and 1/50 of the width.
@@ -83,12 +83,11 @@ def picture_scores(target, mosaic, cell_size):
 
     fine_target, fine_mosaic = blur(target, DETAIL_BLUR_CELLS * cell_size), blur(mosaic, DETAIL_BLUR_CELLS * cell_size)
 
-    grey = np.array([0.299, 0.587, 0.114])
     return {
         "color_near": float(color_difference(near_target, near_mosaic).mean()),
         "color_far": float(color_difference(far_target, far_mosaic).mean()),
-        "structure": ssim(near_target @ grey, near_mosaic @ grey, NEAR_BLUR_CELLS * cell_size),
-        "detail": ssim(fine_target @ grey, fine_mosaic @ grey, 1.5 * DETAIL_BLUR_CELLS * cell_size),
+        "structure": ssim(near_target @ GREY, near_mosaic @ GREY, NEAR_BLUR_CELLS * cell_size),
+        "detail": ssim(fine_target @ GREY, fine_mosaic @ GREY, 1.5 * DETAIL_BLUR_CELLS * cell_size),
     }
 
 

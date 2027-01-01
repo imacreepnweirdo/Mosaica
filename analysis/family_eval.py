@@ -1,0 +1,236 @@
+"""
+Make and score mosaics of the 8 family targets from the customer's 50 photos.
+
+    python -m mosaica.analysis.family_eval                  # everything, slow; can be stopped and resumed
+    python -m mosaica.analysis.family_eval --targets baby   # only some targets
+    python -m mosaica.analysis.family_eval --table          # only show what has been scored
+
+Scores go to results/family/scores/<target>.json. Every mosaic is drawn 1200
+pixels wide, whatever the grid, and scored at 600, so grids can be compared.
+"""
+
+import argparse
+import contextlib
+import io
+import json
+import os
+from dataclasses import dataclass
+from typing import Optional
+
+import numpy as np
+from PIL import Image
+
+from mosaica.analysis.family_targets import FAMILY_TARGETS, customer_folder, photo_path
+from mosaica.analysis.metrics import face_structure, repeat_pattern, repeat_scores, tile_change, width_scores
+from mosaica.analysis.targets import CACHE_DIR, RESULTS_DIR
+from mosaica.core.config import MosaicConfig, build_renderer
+from mosaica.core.overlay import add_overlay
+from mosaica.core.photo import open_photo
+from mosaica.core.pipeline import run_mosaic
+
+FAMILY_DIR = os.path.join(RESULTS_DIR, "family")
+SCORES_DIR = os.path.join(FAMILY_DIR, "scores")
+CELL = 16
+DRAWN_WIDTH = 1200
+SCORED_WIDTH = 600
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "face_boxes.json")) as f:
+    FACE_BOXES = json.load(f)  # target -> person -> box, marked by hand
+
+
+@dataclass(frozen=True)
+class Setting:
+    """
+    The options being compared. These are the current defaults, at 60 tiles across.
+
+    across: None does what the command line does now, one tile for every 16
+        pixels, so the grid depends on how large the photo happens to be.
+    """
+
+    crops: int = 1
+    across: Optional[int] = 60
+    shift: float = 0.3
+    overlay: float = 0.0
+    fill_order: str = "rows"
+
+    def __str__(self):
+        across = f"{self.across} across" if self.across else "grid from photo size"
+        return (f"crops {self.crops}, {across}, shift {self.shift:g}, overlay {self.overlay:g}"
+                + (", random order" if self.fill_order == "random" else ""))
+
+
+def all_settings():
+    """Every setting to measure. One with an overlay needs its partner without one in the list too."""
+    settings = [Setting(across=None)]  # "before"
+    # One change at a time, starting from the current defaults at 60 across
+    settings += [Setting(), Setting(crops=7), Setting(across=40), Setting(across=80), Setting(across=100),
+                Setting(shift=0.45), Setting(shift=0.6),
+                Setting(overlay=0.1), Setting(overlay=0.2), Setting(overlay=0.3), Setting(fill_order="random")]
+    # Combined: does each part still help next to the others?
+    settings += [Setting(crops=7, across=40), Setting(crops=7, across=40, shift=0.6),
+                 Setting(crops=7, across=40, shift=0.6, overlay=0.2),
+                 Setting(crops=7, across=60, shift=0.6), Setting(crops=7, across=60, shift=0.6, overlay=0.2),
+                 Setting(crops=1, across=80, shift=0.6), Setting(crops=1, across=80, shift=0.6, overlay=0.2)]
+    # Every mix of color shift and overlay on the two finest grids
+    settings += [Setting(7, across, shift, overlay)
+                 for across in (80, 100) for shift in (0.3, 0.45, 0.6) for overlay in (0, 0.1, 0.2, 0.3)]
+    # Random order, on its own and with the mixes that looked best
+    settings += [Setting(crops=7, fill_order="random"), Setting(crops=7, across=80, fill_order="random")]
+    settings += [Setting(7, across, shift, overlay, "random")
+                 for across in (80, 100) for shift in (0.45, 0.6) for overlay in (0, 0.1, 0.2)]
+    return settings
+
+
+class Replay:
+    """Stands in for a matcher and gives back tiles chosen earlier. Color shift does not affect the choice."""
+
+    def __init__(self, tile_at):
+        self.tile_at = tile_at
+
+    def prepare(self, region_images):
+        pass
+
+    def query_batch(self, region_images, positions):
+        return [self.tile_at[position] for position in positions]
+
+
+def make_mosaic(name, setting, tile_width=None, tile_at=None):
+    """
+    The real pipeline, without the overlay. Returns (mosaic, renderer).
+
+    tile_at: reuse the tiles of an earlier renderer instead of matching again.
+    """
+    config = MosaicConfig(
+        mode="photo", target_path=photo_path(FAMILY_TARGETS[name]),
+        output_path=os.path.join(FAMILY_DIR, f"last_{name}.png"), tile_width=CELL, tile_height=CELL,
+        output_tile_width=tile_width or (DRAWN_WIDTH // setting.across if setting.across else CELL),
+        tiles_across=setting.across, codebook_dir=customer_folder(name), cache_dir=CACHE_DIR,
+        crops=setting.crops, color_shift=setting.shift, fill_order=setting.fill_order)
+    with contextlib.redirect_stdout(io.StringIO()):  # hide the progress messages
+        renderer = build_renderer(config)
+        if tile_at is not None:
+            renderer.matcher = Replay(tile_at)
+        mosaic = run_mosaic(config.target_path, config.output_path, renderer, CELL, CELL,
+                            output_tile_size=config.output_tile_size, tiles_across=config.tiles_across,
+                            fill_order=config.fill_order, seed=config.seed)
+    return mosaic, renderer
+
+
+def score(mosaic, renderer, photo, boxes):
+    """mosaic: the finished picture. photo: the part of the target that it shows. Both are images."""
+    size = (SCORED_WIDTH, SCORED_WIDTH * mosaic.height // mosaic.width)
+    small = np.asarray(mosaic.resize(size, Image.BOX), dtype=float)
+    target = np.asarray(photo.resize(size, Image.LANCZOS), dtype=float)
+    scores = width_scores(target, small)
+
+    faces = {person: face_structure(target, small, box) for person, box in boxes.items()}
+    scores["face_structure"] = float(np.mean(list(faces.values())))
+
+    # The same tiles in the same places, untouched. Every second pixel is enough for an average.
+    tiles = np.stack([np.asarray(tile)[::2, ::2] for tile in renderer.tiles])
+    untouched = np.concatenate([np.concatenate(list(tiles[row]), axis=1) for row in renderer.tile_grid()])
+    tile_size = renderer.tiles[0].width
+    drawn = np.asarray(mosaic)
+    drawn = np.concatenate([drawn[y:y + tile_size:2] for y in range(0, mosaic.height, tile_size)])
+    drawn = np.concatenate([drawn[:, x:x + tile_size:2] for x in range(0, mosaic.width, tile_size)], axis=1)
+    scores.update(tile_change(drawn, untouched))
+
+    photos = renderer.photo_grid()
+    scores.update(repeat_scores(photos))
+    scores.update(repeat_pattern(photos))
+    counts = [count for _, count in renderer.photo_counts()]
+    scores["photos_used"] = sum(count > 0 for count in counts)
+    scores["top_photo"] = 100 * counts[0] / photos.size
+    return {"scores": scores, "faces": faces}
+
+
+def evaluate(name, settings):
+    path = os.path.join(SCORES_DIR, f"{name}.json")
+    results = {}
+    if os.path.exists(path):
+        with open(path) as f:
+            results = json.load(f)
+    photo = open_photo(photo_path(FAMILY_TARGETS[name]))
+
+    chosen = {}  # (crops, across, fill order) -> tiles, to match only once per grid
+    for setting in settings:
+        if str(setting) in results or setting.overlay != 0:
+            continue
+        grid = (setting.crops, setting.across, setting.fill_order)
+        mosaic, renderer = make_mosaic(name, setting, tile_at=chosen.get(grid))
+        chosen[grid] = renderer.tile_at
+        # Without a fixed grid, leftover pixels at the edges are not in the mosaic.
+        shown = photo if setting.across else photo.crop((0, 0, *mosaic.size))
+
+        for with_overlay in settings:  # the same mosaic with every overlay asked for
+            if (with_overlay.crops, with_overlay.across, with_overlay.fill_order, with_overlay.shift) \
+                    == (*grid, setting.shift):
+                finished = mosaic.copy()
+                add_overlay(finished, shown, with_overlay.overlay)
+                results[str(with_overlay)] = score(finished, renderer, shown, FACE_BOXES[name])
+        with open(path, "w") as f:
+            json.dump(results, f, indent=1)
+        print(name, setting, flush=True)
+
+
+def load_scores():
+    """target -> setting name -> {"scores": ..., "faces": ...}"""
+    loaded = {}
+    for name in FAMILY_TARGETS:
+        path = os.path.join(SCORES_DIR, f"{name}.json")
+        if os.path.exists(path):
+            with open(path) as f:
+                loaded[name] = json.load(f)
+    return loaded
+
+
+def write_table(settings):
+    """Averages over the targets, as a markdown table."""
+    loaded = load_scores()
+    lines = []
+    for setting in settings:
+        if not loaded or not all(str(setting) in results for results in loaded.values()):
+            continue
+        rows = [results[str(setting)]["scores"] for results in loaded.values()]
+        if not lines:
+            columns = list(rows[0])  # the same order for every setting, however it was saved
+            lines = ["| setting | " + " | ".join(columns) + " |", "|---" * (len(columns) + 1) + "|"]
+        averages = {column: np.mean([row[column] for row in rows]) for column in columns}
+        cells = [f"{value:.3f}" if "structure" in column else f"{value:.1f}" for column, value in averages.items()]
+        lines.append(f"| {setting} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def write_face_table(overlay):
+    """Every face: how many tiles wide it is on each grid, and its structure score there."""
+    grids = (40, 60, 80, 100)
+    lines = ["| face | part of the width | " + " | ".join(f"{across} across" for across in grids) + " |",
+             "|---" * (len(grids) + 2) + "|"]
+    for name, results in load_scores().items():
+        for person, (left, _, right, _) in FACE_BOXES[name].items():
+            cells = []
+            for across in grids:
+                structure = results[str(Setting(7, across, 0.6, overlay))]["faces"][person]
+                cells.append(f"{(right - left) * across:.0f} tiles: {structure:.2f}")
+            lines.append(f"| {name}, {person} | {100 * (right - left):.0f}% | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--targets", nargs="+", choices=list(FAMILY_TARGETS), default=list(FAMILY_TARGETS))
+    parser.add_argument("--table", action="store_true", help="only show the tables")
+    args = parser.parse_args()
+
+    os.makedirs(SCORES_DIR, exist_ok=True)
+    if not args.table:
+        for name in args.targets:
+            evaluate(name, all_settings())
+    print(write_table(all_settings()))
+    for overlay in (0, 0.2):
+        print(f"\nFaces: 7 crops, shift 0.6, overlay {overlay:g}. Width in tiles, then structure.\n")
+        print(write_face_table(overlay))
+
+
+if __name__ == "__main__":
+    main()
