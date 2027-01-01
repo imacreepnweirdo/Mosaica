@@ -13,6 +13,8 @@ import time
 import numpy as np
 from PIL import Image
 
+from mosaica.tests.phone_photos import (difference, orientation_note, save_rotated_heic, save_rotated_jpeg,
+                                        stored_sideways, upright_photo)
 from mosaica.tests.test_smoke import make_fixtures
 from mosaica.web import app as web
 
@@ -27,6 +29,19 @@ def photo_bytes(size=(200, 120)):
     return buffer.getvalue()
 
 
+def finished(client, response):
+    """Wait until a job is done and return its details."""
+    assert response.status_code == 202, response.get_json()
+    job_id = response.get_json()["id"]
+    for _ in range(100):
+        job = client.get(f"/jobs/{job_id}").get_json()
+        if job["state"] in ("done", "failed"):
+            break
+        time.sleep(0.1)
+    assert job["state"] == "done", job
+    return job_id, job
+
+
 def post(client, photo=None, headers=None, **changes):
     data = {**FORM, **changes}
     if photo is not None:
@@ -36,14 +51,7 @@ def post(client, photo=None, headers=None, **changes):
 
 def test_makes_a_mosaic(client):
     assert client.get("/").status_code == 200
-    job_id = post(client, photo_bytes()).get_json()["id"]
-
-    for _ in range(100):
-        job = client.get(f"/jobs/{job_id}").get_json()
-        if job["state"] in ("done", "failed"):
-            break
-        time.sleep(0.1)
-    assert job["state"] == "done", job
+    job_id, job = finished(client, post(client, photo_bytes()))
     assert job["percent"] == 100
 
     response = client.get(f"/jobs/{job_id}/mosaic?download=1")
@@ -51,6 +59,26 @@ def test_makes_a_mosaic(client):
     assert Image.open(io.BytesIO(response.data)).size == (20 * 24, 12 * 24)
     response.close()
     print("test_makes_a_mosaic: OK")
+
+
+def test_phone_uploads(client):
+    """Sideways JPEG, iPhone HEIC and the two-pictures-in-one JPEG (MPO) some phones save all work."""
+    def save_rotated_mpo(photo, path, number):
+        stored = stored_sideways(photo, number)
+        stored.save(path, format="MPO", quality=95, exif=orientation_note(number), save_all=True,
+                    append_images=[stored.resize((48, 32))])
+
+    upright = upright_photo()
+    for save in (save_rotated_jpeg, save_rotated_heic, save_rotated_mpo):
+        buffer = io.BytesIO()
+        buffer.name = "photo.jpg"  # tells Pillow which format to write
+        save(upright, buffer, 6)
+        job_id, job = finished(client, post(client, buffer.getvalue()))
+        response = client.get(f"/jobs/{job_id}/target")
+        shown = Image.open(io.BytesIO(response.data)).convert("RGB")
+        response.close()
+        assert difference(shown, upright.resize(shown.size, Image.LANCZOS)) < 5, save.__name__
+    print("test_phone_uploads: OK")
 
 
 def test_refuses_bad_input(client):
@@ -78,6 +106,7 @@ if __name__ == "__main__":
         codebook_dir, _ = make_fixtures(tmp_dir)
         client = web.create_app(codebook_dir, cache_dir=os.path.join(tmp_dir, "cache")).test_client()
         test_makes_a_mosaic(client)
+        test_phone_uploads(client)
         test_refuses_bad_input(client)
         test_refuses_other_sites(client)
         print("\nAll web tests passed.")

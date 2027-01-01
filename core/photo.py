@@ -12,6 +12,12 @@ getting an upright picture with ordinary sRGB colors from open_photo().
 import io
 
 from PIL import ExifTags, Image, ImageCms, ImageOps
+from pillow_heif import register_heif_opener
+
+# Teaches Pillow to read HEIC/HEIF, the format iPhones save by default. Those
+# files are turned upright by pillow-heif itself, which also clears the note,
+# so they are not turned a second time below.
+register_heif_opener()
 
 # Raise this number whenever open_photo() starts returning different pixels.
 # It is part of every cache name, so old cached tiles are then left unused.

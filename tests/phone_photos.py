@@ -60,6 +60,12 @@ def save_rotated_jpeg(photo, path, number):
     stored_sideways(photo, number).save(path, quality=95, exif=orientation_note(number))
 
 
+def save_rotated_heic(photo, path, number, profile=None):
+    """Given a note, pillow-heif also writes the HEIC kind of rotation, like an iPhone does."""
+    options = {"icc_profile": profile} if profile else {}
+    stored_sideways(photo, number).save(path, format="HEIF", quality=90, exif=orientation_note(number), **options)
+
+
 def display_p3_profile():
     """
     The "Display P3" color profile that iPhones put in their photos, built by

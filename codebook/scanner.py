@@ -8,7 +8,7 @@ import hashlib
 
 from mosaica.core.photo import PHOTO_LOADING_VERSION
 
-SUPPORTED_EXTENSIONS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
+SUPPORTED_EXTENSIONS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".heic", ".heif")
 
 
 def find_images(folder):

@@ -16,8 +16,8 @@ from mosaica.codebook import cache, loader, scanner
 from mosaica.core.config import MosaicConfig, build_renderer
 from mosaica.core.photo import PhotoError, open_photo, photo_size
 from mosaica.core.pipeline import plan_output_size, run_mosaic
-from mosaica.tests.phone_photos import (STORED_AS, difference, display_p3_profile, save_rotated_jpeg, to_display_p3,
-                                        upright_photo)
+from mosaica.tests.phone_photos import (STORED_AS, difference, display_p3_profile, save_rotated_heic,
+                                        save_rotated_jpeg, to_display_p3, upright_photo)
 
 
 def test_all_orientations(folder):
@@ -62,6 +62,26 @@ def test_color_profile(folder):
     assert difference(open_photo(path), photo) < 5
     assert len(display_p3_profile()) % 4 == 0
     print("test_color_profile: OK")
+
+
+def test_heic(folder):
+    """HEIC files open upright for every rotation, and are found in a tile folder."""
+    photo = upright_photo()
+    for number in STORED_AS:
+        path = os.path.join(folder, f"IMG_{number}.HEIC")
+        save_rotated_heic(photo, path, number)
+        assert difference(open_photo(path), photo) < 5, f"orientation note {number}"
+        assert photo_size(path) == photo.size, f"orientation note {number}"
+
+    p3_pixels, profile = to_display_p3(photo)
+    save_rotated_heic(p3_pixels, os.path.join(folder, "iphone.heif"), 6, profile)
+    assert difference(open_photo(os.path.join(folder, "iphone.heif")), photo) < 5
+
+    tiles = loader.load_codebook(folder, 48, 32, use_cache=False)
+    assert len(tiles) == 9
+    small = photo.resize((48, 32), Image.LANCZOS)
+    assert all(difference(tile, small) < 5 for tile in tiles)
+    print("test_heic: OK")
 
 
 def test_unreadable_photo(folder):
@@ -124,8 +144,8 @@ def test_batch_size_with_phone_photos(folder):
     print("test_batch_size_with_phone_photos: OK")
 
 
-TESTS = [test_all_orientations, test_planned_size_matches_result, test_color_profile, test_unreadable_photo,
-         test_old_cache_is_not_used, test_batch_size_with_phone_photos]
+TESTS = [test_all_orientations, test_planned_size_matches_result, test_color_profile, test_heic,
+         test_unreadable_photo, test_old_cache_is_not_used, test_batch_size_with_phone_photos]
 
 if __name__ == "__main__":
     for test in TESTS:

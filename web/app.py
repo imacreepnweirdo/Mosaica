@@ -20,10 +20,11 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 from flask import Flask, jsonify, render_template, request, send_file
-from PIL import Image, ImageOps
+from PIL import Image
 
 from mosaica.codebook.scanner import find_images
 from mosaica.core.config import MosaicConfig, build_renderer
+from mosaica.core.photo import PhotoError, open_photo, photo_size
 from mosaica.core.pipeline import run_mosaic
 
 CELL = 16  # matching always uses 16 px cells; the photo is resized to fit
@@ -35,7 +36,7 @@ MAX_CELLS = 15_000                 # also limits very tall photos
 MAX_OUTPUT_PIXELS = 60_000_000
 MAX_JOBS_KEPT = 5                  # older pictures are deleted
 
-FORMATS = {"JPEG", "PNG", "WEBP", "BMP"}
+FORMATS = ["JPEG", "PNG", "WEBP", "BMP", "HEIF"]  # HEIF includes the .heic files iPhones make
 
 
 class BadRequest(Exception):
@@ -59,17 +60,13 @@ def read_photo():
     if upload is None or not upload.filename:
         raise BadRequest("Choose a photo first.")
     try:
-        photo = Image.open(upload.stream)  # only reads the header
-        if photo.format not in FORMATS:
-            raise BadRequest("Use a JPEG, PNG, WebP or BMP picture.")
-        if photo.width * photo.height > MAX_UPLOAD_PIXELS:
-            raise BadRequest(f"That photo is too large ({photo.width} x {photo.height} pixels).")
-        # Phones store photos sideways plus a "rotate me" note; apply the note.
-        return ImageOps.exif_transpose(photo).convert("RGB")
-    except BadRequest:
-        raise
-    except Exception:
-        raise BadRequest("That file could not be read as a picture.")
+        width, height = photo_size(upload.stream, FORMATS)  # only reads the header
+        if width * height > MAX_UPLOAD_PIXELS:
+            raise BadRequest(f"That photo is too large ({width} x {height} pixels).")
+        upload.stream.seek(0)
+        return open_photo(upload.stream, FORMATS)
+    except PhotoError as error:
+        raise BadRequest(f"That photo cannot be used: {error}. Use a JPEG, PNG, WebP, BMP or HEIC photo.")
 
 
 def create_app(codebook_dir, cache_dir="cache", embedding_extractor=None):
